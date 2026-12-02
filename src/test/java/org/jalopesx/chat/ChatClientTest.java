@@ -136,6 +136,13 @@ public class ChatClientTest {
         assertTrue(runConsole(client, "").contains("Até logo!"));
     }
 
+    @Test
+    public void terminalCharsetFollowsStdoutEncodingWhenNoConsole() {
+        assertEquals(java.nio.charset.Charset.forName("IBM850"), ChatApp.terminalCharset(null, "Cp850"));
+        assertEquals(StandardCharsets.UTF_8, ChatApp.terminalCharset(null, null));
+        assertEquals(StandardCharsets.UTF_8, ChatApp.terminalCharset(null, "no-such-charset"));
+    }
+
     private static String runConsole(ChatClient client, String input) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
