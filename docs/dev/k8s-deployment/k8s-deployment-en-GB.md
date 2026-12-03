@@ -18,7 +18,7 @@ Files:
 
 - Raw manifests: `src/infra/k8s/mcp-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
 - Helm charts: `src/infra/helm/mcp-server/`, `src/infra/helm/llm-server/`
-- Image build: `compile_build_package.bat` (Dockerfile in `src/infra/docker/mcp-server/`)
+- Image build: `src/infra/docker/deploy.bat` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`)
 
 ## Prerequisites
 
@@ -36,7 +36,7 @@ Files:
 4. Build the mcp-server image into Docker Desktop's image store (the cluster uses it with `imagePullPolicy: IfNotPresent`):
 
    ```powershell
-   .\compile_build_package.bat
+   .\src\infra\docker\deploy.bat
    ```
 
 5. Optional, for gated models only: `kubectl -n local-models create secret generic hf-token --from-literal=token=<token>`

@@ -1,6 +1,6 @@
 # mcp-server: Flask tool server, reachable only inside the cluster (ClusterIP).
 # llm-server reaches it at http://mcp-server.local-models.svc.cluster.local:5000
-# Image is built locally into Docker Desktop: compile_build_package.bat
+# Image is built locally into Docker Desktop: src/infra/docker/deploy.bat
 apiVersion: apps/v1
 kind: Deployment
 metadata:

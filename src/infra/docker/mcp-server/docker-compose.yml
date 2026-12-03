@@ -3,8 +3,10 @@ services:
   mcp-server:
     image: mcp-server:1.0
     build:
-      context: ../../../..
-      dockerfile: src/infra/docker/mcp-server/Dockerfile
+      context: ..
+      dockerfile: mcp-server/Dockerfile
+      additional_contexts:
+        mcp-src: ../../../python/mcp-server
     ports:
       - "5000:5000"
     volumes:
