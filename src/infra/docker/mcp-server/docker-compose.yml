@@ -1,0 +1,11 @@
+# Run from this folder: docker compose up --build
+services:
+  mcp-server:
+    image: mcp-server:1.0
+    build:
+      context: ../../../..
+      dockerfile: src/infra/docker/mcp-server/Dockerfile
+    ports:
+      - "5000:5000"
+    volumes:
+      - C:/work/local-models/src:/app/code_folder

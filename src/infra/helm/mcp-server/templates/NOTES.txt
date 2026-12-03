@@ -1,0 +1,6 @@
+mcp-server is running inside the cluster at:
+  http://{{ include "mcp-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Health check from your PC:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mcp-server.name" . }} 5000:{{ .Values.service.port }}
+  curl http://localhost:5000/health
