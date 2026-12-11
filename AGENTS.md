@@ -187,7 +187,7 @@ This repository stores a closed architecture of a LLM running local without expo
 # Architecture 
 
 - All servers should be installed using a standard Kubernetes architecture
-- Kubernetes network policies are enforced with **Calico**, installed with Helm like the other components. Only the `mcp-server` has egress to the internet (reading the web pages given by the user).
+- Kubernetes `NetworkPolicy` manifests describe the allowed communication paths and are kept in the repository (raw manifests and Helm), but they are **not enforced** on the development PC: Docker Desktop Kubernetes has no network plugin that supports them, and Calico cannot run on it (spike S1). They take effect when the system is deployed on a cluster with a policy-capable network plugin. Security must therefore not depend on them: every component authenticates its callers, internal services are `ClusterIP` only, and only the `mcp-server` needs the internet (reading the web pages given by the user).
 - Model files (LLM and embeddings) are preloaded on the host volume; the `llm-server` and the `embedding-server` run offline and never access the internet.
 - The `llm-server` is a `ClusterIP` service: only reachable inside the cluster (`kubectl port-forward` for the console chat apps).
 - All Java code (console chat apps and `web-server`) is kept in a single Maven module.

@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phase P0 in progress
+**Status:** Approved — phase P0 complete (report: `docs/dev/spikes/spikes-p0-en-GB.md`)
 
 <div style="page-break-after: always;"></div>
 
@@ -38,7 +38,7 @@ flowchart LR
     P3 --> P5
     P4 --> P5
     P5 --> P6["P6 web-server front end"]
-    P0 --> P7["P7 Calico and network policies"]
+    P0 --> P7["P7 Network policies"]
     P6 --> P8["P8 Integration, QA, deployment"]
     P7 --> P8
     P8 --> P9["P9 Manuals and PDF export"]
@@ -53,7 +53,7 @@ flowchart LR
 | P4 `mcp-server` rewrite (4a–4c) | `mcp-core_cc`, `mcp-knowledge_cc`, `mcp-read-url_cc` | L | P6 skeleton |
 | P5 `web-server` back end (5a–5d) | `web-core_cc`, `web-chat_cc`, `web-admin_cc`, `web-backup_cc` | L | P6 (against mocks) |
 | P6 `web-server` front end | `web-ui_cc` | L | P5 (against mocks) |
-| P7 Calico and network policies | `network-policies_cc` | M | P1, P2, P3 |
+| P7 Network policies (not enforced on Docker Desktop) | `network-policies_cc` | S | P1, P2, P3 |
 | P8 Integration, QA, deployment | `integration_cc` | M | — |
 | P9 Manuals and PDF export | `manuals_cc` | M | (PDF export can start any time) |
 
@@ -222,10 +222,11 @@ Tests: component tests (Vitest + Testing Library), including role-based visibili
 
 Acceptance: all screens implemented as in the prototypes; keyboard navigation and focus ring on every interactive element.
 
-### P7 — Calico and network policies
+### P7 — Network policies
+
+Calico is not installed: spike S1 showed it cannot run on Docker Desktop Kubernetes, and policies are not enforced there (decision D5). The policies are still written, so that they take effect on a cluster with a policy-capable network plugin.
 
 Deliverables:
-- **Calico:** installed with the `tigera-operator` Helm chart (values in `src/infra/helm/calico/`).
 - **Network policies** (manifests and a Helm chart):
   - default deny;
   - DNS allowed;
@@ -233,11 +234,9 @@ Deliverables:
   - `mcp-server` egress on 80/443, excluding private ranges;
   - no egress for `llm-server` and `embedding-server`.
 
-Depends on spike S1.
+Tests: manifest tests that check every path of the architecture has a rule, and that only the `mcp-server` has egress outside the cluster.
 
-Tests: manifest tests. A connectivity test script runs one pod per component and checks every allowed path and a sample of forbidden paths.
-
-Acceptance: the connectivity test passes; forbidden paths time out.
+Acceptance: the policies apply without errors; the deployment manual states that they are not enforced on Docker Desktop.
 
 ### P8 — Integration, QA, deployment
 
@@ -282,7 +281,7 @@ Tests: a build test checks that every eligible document produces a PDF.
 
 | Risk | Mitigation |
 |---|---|
-| Calico does not work on Docker Desktop (S1) | Decide before P7; the other phases do not depend on it. |
+| Calico does not work on Docker Desktop (S1: confirmed) | Decided: policies kept but not enforced on the development PC (decision D5). |
 | Java libraries not ready for JDK 26 (S2) | Found in P0; fallback is to compile for the latest supported release while still running on JDK 26. |
 | Slow OCR and embeddings on CPU (S3, S4) | Ingestion is asynchronous; limits are configurable; the GPU option is documented. |
 | 8192-token context too small with 3 web pages | Budgets configurable; revisit `--max-model-len` after P5b measurements. |
@@ -295,5 +294,6 @@ Tests: a build test checks that every eligible document produces a PDF.
 | D2 | **Node.js** is preinstalled on the PC; the Maven build uses it and never downloads it. |
 | D3 | **PDF export** with a Java library inside the Maven build. |
 | D4 | Implementation starts with **P0** (technical spikes). |
+| D5 | After spike S1 (no-go): **no Calico**. Network policies are kept in the repository but not enforced on the development PC. |
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*

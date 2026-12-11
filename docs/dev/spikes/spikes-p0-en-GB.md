@@ -7,7 +7,7 @@
 **Document:** Technical Spikes Report (phase P0)
 **Version:** 0.1
 **Date:** 2026-12-11
-**Status:** Complete — S2, S3, S4, S5 go; S1 no-go (decision needed)
+**Status:** Complete — S2, S3, S4, S5 go; S1 no-go (option A chosen: no Calico)
 
 <div style="page-break-after: always;"></div>
 
@@ -132,6 +132,6 @@ Options for network policy enforcement (decision needed before P7):
 1. Pin the versions validated here: Spring Boot 4.2.0, MCP Java SDK 2.2.1, MCP Python SDK 2.3.0, Kubernetes Java client 28.0.0, Flyway 13, Keycloak 26.6.3, TEI `cpu-1.10.1`.
 2. Raise the CPUs allocated to Docker Desktop (embeddings and OCR scale with them), and set `OMP_THREAD_LIMIT=1` in the OCR workers.
 3. Install Node.js (LTS) before phase P6.
-4. Decide how network policies are enforced (section 7) before phase P7. Phases P1 to P6 do not depend on this decision.
+4. **Decision (option A):** no Calico. Network policies are kept in the repository but not enforced on the development PC; security relies on authentication, `ClusterIP` services and the `mcp-server` checks.
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*
