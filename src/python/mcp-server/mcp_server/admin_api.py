@@ -6,12 +6,29 @@ import json
 import time
 
 from starlette.concurrency import run_in_threadpool
+from starlette.formparsers import MultiPartParser
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .auth import AuthorisationError
 from .extraction import CONTENT_TYPES, UnsupportedFormat, detect_format
 from .knowledge import Conflict, NotFound
+
+
+MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+
+class UploadTooLarge(Exception):
+    pass
+
+
+async def _limited_stream(stream, maximum_bytes):
+    received = 0
+    async for chunk in stream:
+        received += len(chunk)
+        if received > maximum_bytes:
+            raise UploadTooLarge()
+        yield chunk
 
 
 class ApiResponse(JSONResponse):
@@ -119,11 +136,15 @@ class AdminApi:
 
     async def _upload_document(self, request, user, parameters):
         limit = self._s.max_upload_bytes
+        body_limit = limit + MULTIPART_OVERHEAD_BYTES
         declared = request.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > limit + 1024 * 1024:
+        if declared and declared.isdigit() and int(declared) > body_limit:
             raise ApiError(413, "the file is larger than the maximum upload size ({} MB)".format(limit // (1024 * 1024)))
         try:
-            form = await request.form(max_files=1, max_fields=10)
+            parser = MultiPartParser(request.headers, _limited_stream(request.stream(), body_limit), max_files=1, max_fields=10)
+            form = await parser.parse()
+        except UploadTooLarge:
+            raise ApiError(413, "the file is larger than the maximum upload size ({} MB)".format(limit // (1024 * 1024)))
         except Exception as error:
             raise ApiError(400, "invalid multipart request: " + str(error))
         try:
