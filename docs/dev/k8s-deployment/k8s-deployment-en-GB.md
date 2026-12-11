@@ -18,7 +18,7 @@ Volumes (Docker Desktop exposes `C:` at `/run/desktop/mnt/host/c`):
 
 Files:
 
-- Raw manifests: `src/infra/k8s/vector-db-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
+- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
 - Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/llm-server/`
 - Database initialisation: `config/vector-db-server/` (`initdb/10-databases.sh`, `pg_hba.conf`). The raw manifests and the Helm chart each keep a copy in their `files/` folder; after changing a file in `config/`, copy it to both (the tests fail while they differ).
 - Deploy scripts (all services): `src/infra/k8s/deploy.bat`, `src/infra/helm/deploy.bat`
@@ -58,12 +58,17 @@ Stop the `docker run` from `src/bin/run-Qwen3-14B-AWQ.ps1` first: it holds the G
 ## Deploy with raw manifests
 
 ```powershell
+kubectl apply -k src/infra/k8s/namespace
 kubectl apply -k src/infra/k8s/vector-db-server
 kubectl apply -k src/infra/k8s/mcp-server
 kubectl apply -k src/infra/k8s/llm-server
 ```
 
-Remove: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/mcp-server` and `kubectl delete -k src/infra/k8s/vector-db-server`.
+The namespace has its own folder (`src/infra/k8s/namespace/`), so removing a service never removes the namespace.
+
+Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/mcp-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
+
+> **Warning:** `kubectl delete -k src/infra/k8s/namespace` (or `kubectl delete namespace local-models`) deletes **everything** in the namespace: all services, the Secrets with the database passwords and the database volume with all its data. It cannot be undone. Use it only to erase the whole installation.
 
 ## Deploy with Helm
 
@@ -91,7 +96,7 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 ## vector-db-server
 
 - **Users:** `mcp` → `knowledge`, `webapp` → `webapp`, `keycloak` → `keycloak`, each only on its own database; `backup` reads the three databases and cannot write; `restore` can drop and recreate them. Any other combination is rejected by `pg_hba.conf`.
-- **Data:** removing the pod, the StatefulSet, `kubectl delete -k` or `helm uninstall` keeps the volume. To erase all data (irreversible): `kubectl -n local-models delete pvc data-vector-db-server-0`.
+- **Data:** the volume `data-vector-db-server-0` is kept when the pod or the StatefulSet is deleted, by `kubectl delete -k src/infra/k8s/vector-db-server` and by `helm uninstall vector-db-server`. It is deleted (with all data, irreversibly) only by `kubectl -n local-models delete pvc data-vector-db-server-0` or by deleting the `local-models` namespace.
 - **Passwords are read only on the first start** (empty volume). Changing a Secret later does not change the database password. To change one, change it in the database first, then update the Secret and restart the component that uses it:
 
   ```powershell
