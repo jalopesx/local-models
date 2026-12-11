@@ -17,6 +17,8 @@ import org.jalopesx.web.config.LocalModelsProperties;
 import org.jalopesx.web.security.CurrentUser;
 import org.springframework.stereotype.Service;
 
+import tools.jackson.databind.JsonNode;
+
 /**
  * Access rules of conversations: a user reads only their own conversations, an administrator reads all of them; only the owner writes in a
  * conversation and answers its confirmations. One turn at a time per conversation.
@@ -83,9 +85,18 @@ public class ChatService {
         _store.rename(id, shortTitle(title));
     }
 
-    /** The pending confirmation of a conversation, if it has not expired. */
-    public Pending activePending(long conversationId) {
-        return _store.pendingOf(conversationId).filter(p -> p.expiresAt().isAfter(OffsetDateTime.now())).orElse(null);
+    /** The pending confirmation of a conversation, if it has not expired and its stored data is safe to display and execute. */
+    public PendingConfirmation activePending(CurrentUser user, long conversationId) {
+        Pending pending = _store.pendingOf(conversationId).filter(p -> p.expiresAt().isAfter(OffsetDateTime.now())).orElse(null);
+        if (pending == null) {
+            return null;
+        }
+        try {
+            return new PendingConfirmation(pending.id(), pending.toolName(), _engine.confirmationArguments(pending), pending.expiresAt());
+        } catch (RuntimeException e) {
+            discardInvalid(user, pending);
+            return null;
+        }
     }
 
     /** Checks a new message before the stream starts (errors are then plain HTTP errors). */
@@ -131,6 +142,12 @@ public class ChatService {
             _audit.record(user.name(), user.profile(), "confirm " + pending.toolName(), "conversation " + pending.conversationId(), "expired", (String) null);
             throw new Conflict("the confirmation expired: " + pending.toolName() + " was not executed");
         }
+        try {
+            _engine.confirmationArguments(pending);
+        } catch (RuntimeException e) {
+            discardInvalid(user, pending);
+            throw new Conflict("the confirmation data is invalid: " + pending.toolName() + " was not executed");
+        }
         return pending;
     }
 
@@ -152,8 +169,18 @@ public class ChatService {
         }
     }
 
+    private void discardInvalid(CurrentUser user, Pending pending) {
+        if (_store.deletePending(pending.id())) {
+            _store.addMessage(pending.conversationId(), "tool", "invalid confirmation data: " + pending.toolName() + " was not executed", pending.toolName());
+            _audit.record(user.name(), user.profile(), "confirm " + pending.toolName(), "conversation " + pending.conversationId(), "invalid", (String) null);
+        }
+    }
+
     static String shortTitle(String text) {
         String line = text.strip().replaceAll("\\s+", " ");
         return line.length() <= TITLE_LENGTH ? line : line.substring(0, TITLE_LENGTH - 1) + "…";
+    }
+
+    public record PendingConfirmation(UUID id, String tool, JsonNode arguments, OffsetDateTime expiresAt) {
     }
 }

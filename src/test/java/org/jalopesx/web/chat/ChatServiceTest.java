@@ -1,6 +1,7 @@
 package org.jalopesx.web.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -90,6 +91,43 @@ class ChatServiceTest {
         assertThrows(ChatExceptions.NotFound.class, () -> _service.checkAnswer(ANA, pending.id()), "already answered");
         assertThrows(ChatExceptions.Conflict.class, () -> _service.answer(chatUser(ANA), pending, true, new Events()));
         assertEquals(1, _mcp.calls.size(), "never executed twice");
+    }
+
+    @Test
+    void pendingConfirmationExposesTheExactArgumentsAsStructuredJson() {
+        Conversation c = _service.create(ANA, null);
+        askWrite(c);
+
+        ChatService.PendingConfirmation confirmation = _service.activePending(ANA, c.id());
+        assertEquals("write_file", confirmation.tool());
+        assertEquals("a.txt", confirmation.arguments().path("filename").asString());
+        assertEquals("a", confirmation.arguments().path("content").asString());
+        assertTrue(confirmation.arguments().isObject());
+    }
+
+    @Test
+    void malformedConfirmationIsDiscardedInsteadOfBeingDisplayed() {
+        Conversation c = _service.create(ANA, null);
+        Pending pending = askWrite(c);
+        _store.pending.put(pending.id(),
+                new Pending(pending.id(), pending.conversationId(), pending.userName(), pending.toolName(), "not json", pending.state(), pending.createdAt(), pending.expiresAt()));
+
+        assertNull(_service.activePending(ANA, c.id()));
+        assertTrue(_mcp.calls.isEmpty());
+        assertTrue(_store.pending.isEmpty());
+        assertTrue(_store.messages(c.id()).getLast().content().startsWith("invalid confirmation data"));
+    }
+
+    @Test
+    void divergentConfirmationCannotBeApproved() {
+        Conversation c = _service.create(ANA, null);
+        Pending pending = askWrite(c);
+        _store.pending.put(pending.id(), new Pending(pending.id(), pending.conversationId(), pending.userName(), pending.toolName(),
+                "{\"filename\":\"different.txt\",\"content\":\"hidden\"}", pending.state(), pending.createdAt(), pending.expiresAt()));
+
+        assertThrows(ChatExceptions.Conflict.class, () -> _service.checkAnswer(ANA, pending.id()));
+        assertTrue(_mcp.calls.isEmpty());
+        assertTrue(_store.pending.isEmpty());
     }
 
     @Test

@@ -10,6 +10,7 @@ import java.util.concurrent.Executors;
 
 import org.jalopesx.web.chat.ChatStore.Conversation;
 import org.jalopesx.web.chat.ChatStore.Pending;
+import org.jalopesx.web.chat.ChatService.PendingConfirmation;
 import org.jalopesx.web.security.AccessTokens;
 import org.jalopesx.web.security.CurrentUser;
 import org.slf4j.Logger;
@@ -69,10 +70,9 @@ public class ChatController {
         body.put("conversation", conversation);
         body.put("messages", _store.messages(id));
         body.put("sources", _store.sources(id));
-        Pending pending = _chat.activePending(id);
+        PendingConfirmation pending = _chat.activePending(user, id);
         if (pending != null) {
-            body.put("pendingConfirmation", Map.of("id", pending.id().toString(), "tool", pending.toolName(), "arguments", pending.arguments(), "expiresAt",
-                    pending.expiresAt().toString()));
+            body.put("pendingConfirmation", pending);
         }
         body.put("readOnly", !conversation.userName().equals(user.name()));
         return body;
