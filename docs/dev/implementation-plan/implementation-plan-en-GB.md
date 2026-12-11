@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`), P1 and P2 complete
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9)
 
 <div style="page-break-after: always;"></div>
 
@@ -105,7 +105,9 @@ Tests:
 
 Acceptance: both servers start with no internet access; embedding a sentence returns 1024 values.
 
-Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`) and in the cluster with `src/bin/smoke-test-models.ps1`. The embedding-server needs about 12 GiB of RAM.
+Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`); the `embedding-server` checked in the cluster with `src/bin/smoke-test-models.ps1`. The embedding-server needs about 12 GiB of RAM.
+
+Pending (issue #9): the `llm-server` cannot run in the Docker Desktop cluster yet. The NVIDIA device plugin finds no GPU because Docker's default runtime is `runc`, and cri-dockerd does not support a `RuntimeClass`. Fix: set `"default-runtime": "nvidia"` in the Docker Engine configuration. Until then the `llm-server` runs outside Kubernetes (`src/bin/run-Qwen3-14B-AWQ.ps1`).
 
 ### P3 — `auth-server` (Keycloak)
 

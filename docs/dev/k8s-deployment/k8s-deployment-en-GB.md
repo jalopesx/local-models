@@ -40,6 +40,8 @@ Files:
    ```
 
    Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
+
+   **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
 4. Build the mcp-server image into Docker Desktop's image store (the cluster uses it with `imagePullPolicy: IfNotPresent`):
 
    ```powershell
