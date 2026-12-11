@@ -7,7 +7,7 @@
 **Document:** Technical Spikes Report (phase P0)
 **Version:** 0.1
 **Date:** 2026-12-11
-**Status:** S2, S3, S4, S5 done (go); S1 waiting for Kubernetes to be enabled
+**Status:** Complete — S2, S3, S4, S5 go; S1 no-go (decision needed)
 
 <div style="page-break-after: always;"></div>
 
@@ -15,7 +15,7 @@
 
 | Spike | Question | Result |
 |---|---|---|
-| S1 Calico on Docker Desktop | Can Calico enforce network policies on Docker Desktop Kubernetes? | **Not run.** Kubernetes is not enabled in Docker Desktop on this PC (no `kubectl` context). |
+| S1 Calico on Docker Desktop | Can Calico enforce network policies on Docker Desktop Kubernetes? | **No-go.** Calico cannot run on Docker Desktop Kubernetes (section 7). |
 | S2 Java stack on JDK 26 | Spring Boot, OIDC login with Keycloak, MCP Java SDK, Flyway, Kubernetes client, JUnit 5 | **Go** |
 | S3 Embeddings on CPU | `bge-m3` throughput with Text Embeddings Inference | **Go**, with a memory note |
 | S4 OCR | Tesseract `por+eng` quality and time | **Go**, with one thread per worker |
@@ -105,17 +105,33 @@ Findings:
 
 ## 7. S1 — Calico on Docker Desktop
 
-Not run: Kubernetes is not enabled in Docker Desktop on this PC (`kubectl` has no context). The previous deployment manual assumes Docker Desktop Kubernetes in **kubeadm** mode.
+Spike: `tools/spikes/s1-calico/` (Helm values). Docker Desktop with Kubernetes v1.36.1 in kubeadm mode, 12 CPUs, Calico v3.33.1 (`tigera-operator` chart).
 
-To run S1:
-1. Docker Desktop → Settings → Kubernetes → *Enable Kubernetes*, provisioning method **kubeadm**.
-2. Then the spike installs the `tigera-operator` Helm chart and checks that a deny-all policy blocks traffic between two test pods. Installing a network plugin changes the cluster's networking. If the test fails, the cluster can be reset from Docker Desktop (*Reset Kubernetes cluster*), which deletes all workloads in it.
+| Step | Result |
+|---|---|
+| Cluster networking | Docker Desktop runs pods through `cri-dockerd` **without any CNI configuration**: pods take their IP addresses from Docker's own network (`10.1.0.0/16`). There is no network plugin that could enforce policies. |
+| Install the Calico CRDs and the `tigera-operator` chart | OK. Since Calico v3.32 the CRDs are a separate chart (`crd.projectcalico.org.v1`) and must be installed first. |
+| IP pool | Refused by the operator: Docker Desktop's kubeadm configuration has no `podSubnet`. Adding one by hand to the `kubeadm-config` ConfigMap got past this step. |
+| `calico-node` | **Fails to start**: "path /sys/fs is mounted on /sys but it is not a shared mount". The Docker Desktop VM mounts `/sys` without shared propagation, which `calico-node` requires. This is part of the Docker Desktop VM and cannot be configured. |
+| CNI binaries | Even past that error, `cri-dockerd` looks for CNI plugins in `/var/lib/cni-plugins/bin`, while Calico installs them in `/opt/cni/bin`. |
+
+**Conclusion: no-go.** Making Calico work would need changes inside the Docker Desktop VM (mount propagation, CNI paths) that are not supported and are lost whenever Docker Desktop restarts or resets Kubernetes.
+
+Clean-up: Calico, its namespaces and CRDs were removed, and the `kubeadm-config` ConfigMap was restored. `calico-node` never started, so no network configuration was written; DNS and pod-to-pod traffic were checked afterwards and work.
+
+Options for network policy enforcement (decision needed before P7):
+
+| Option | Network policies | GPU for the LLM | Effort and risk |
+|---|---|---|---|
+| A. Keep Docker Desktop, without enforcement | Policy manifests are kept in the repository but are **not enforced** on this PC. Protection relies on `ClusterIP` services, authentication between components, the `read_url` address checks and the offline models. | Works, as today | Lowest |
+| B. Kubernetes inside WSL 2 (k3s, with Calico instead of its default network plugin) | Enforced | Possible through the NVIDIA container toolkit in WSL 2; must be proven | Medium: a separate cluster to install and maintain, outside Docker Desktop |
+| C. `kind` cluster with Calico (supported by Calico) | Enforced | Hard: GPU access inside `kind` nodes on WSL 2 is not standard | Medium to high |
 
 ## 8. Recommendations
 
 1. Pin the versions validated here: Spring Boot 4.2.0, MCP Java SDK 2.2.1, MCP Python SDK 2.3.0, Kubernetes Java client 28.0.0, Flyway 13, Keycloak 26.6.3, TEI `cpu-1.10.1`.
 2. Raise the CPUs allocated to Docker Desktop (embeddings and OCR scale with them), and set `OMP_THREAD_LIMIT=1` in the OCR workers.
 3. Install Node.js (LTS) before phase P6.
-4. Enable Kubernetes (kubeadm) and run S1 before phase P7. Phases P1 to P3 also need the cluster.
+4. Decide how network policies are enforced (section 7) before phase P7. Phases P1 to P6 do not depend on this decision.
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*

@@ -1,0 +1,19 @@
+# Spike S1: tigera-operator values for Docker Desktop Kubernetes (kubeadm). Throwaway.
+installation:
+  enabled: true
+  kubeletVolumePluginPath: "None"
+  cni:
+    type: Calico
+  calicoNetwork:
+    bgp: Disabled
+    ipPools:
+      - cidr: 10.244.0.0/16
+        encapsulation: VXLAN
+        natOutgoing: Enabled
+        nodeSelector: all()
+apiServer:
+  enabled: true
+goldmane:
+  enabled: false
+whisker:
+  enabled: false
