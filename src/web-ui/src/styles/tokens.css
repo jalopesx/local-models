@@ -1,0 +1,36 @@
+/* Design tokens of the BrainPlay Solutions visual style (docs/dev/usability/brainplay-solutions-visual-style.md).
+   Every colour, font, radius and spacing of the application comes from here. */
+
+:root {
+    --bps-graphite: #2b2b2b;
+    --bps-stone: #c7c1b6;
+    --bps-red: #d14233;
+    --bps-red-dark: #b3372a;
+    --bps-gold: #f5b800;
+    --bps-ivory: #f6efe3;
+    --bps-white: #fffdf9;
+    --bps-muted: #68645e;
+    --bps-border: #ded8cf;
+    --bps-red-tint: #f7e3df;
+    --bps-stone-tint: #efe9df;
+    --bps-row-alt: #fbf7f0;
+    --bps-shade: rgba(43, 43, 43, 0.45);
+
+    --font-sans: Inter, Aptos, Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+    --radius: 8px;
+    --radius-small: 6px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --space-7: 48px;
+
+    --rail-width: 220px;
+    --rail-compact-width: 64px;
+    --list-width: 280px;
+    --panel-width: 380px;
+}

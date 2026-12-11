@@ -12,7 +12,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** During a restore every API request is refused with 503, except the restore status and the current user. */
+/** During a restore every API request is refused with 503, except the restore status and the current user (and the backups after a failed restore). */
 public class MaintenanceFilter extends OncePerRequestFilter {
 
     private final MaintenanceMode _maintenance;
@@ -24,14 +24,24 @@ public class MaintenanceFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (_maintenance.isActive() && path.startsWith("/api/") && !path.equals("/api/me") && !path.startsWith("/api/admin/restores")
-                && !path.equals("/api/status")) {
+        if (_maintenance.isActive() && path.startsWith("/api/") && !allowed(path)) {
             response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.getWriter().write("{\"error\":\"maintenance\",\"message\":\"A restore is running. The application will be back in a few minutes.\"}");
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * Allowed during maintenance: the current user, the status and the restore progress; after a failed restore also the backups (list and restore),
+     * so that an administrator can restore again (for example the safety backup). The role is checked before this filter.
+     */
+    private boolean allowed(String path) {
+        if (path.equals("/api/me") || path.equals("/api/status") || path.startsWith("/api/admin/restores")) {
+            return true;
+        }
+        return MaintenanceMode.STEP_FAILED.equals(_maintenance.step()) && path.startsWith("/api/admin/backups");
     }
 
     @Override

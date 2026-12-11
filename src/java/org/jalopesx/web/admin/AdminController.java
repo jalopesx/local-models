@@ -9,6 +9,7 @@ import org.jalopesx.web.audit.AuditService;
 import org.jalopesx.web.audit.AuditService.AuditRecord;
 import org.jalopesx.web.audit.HousekeepingService;
 import org.jalopesx.web.backup.MaintenanceMode;
+import org.jalopesx.web.config.LocalModelsProperties;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,8 +27,11 @@ public class AdminController {
     private final AuditService _audit;
     private final HousekeepingService _housekeeping;
     private final MaintenanceMode _maintenance;
+    private final int _retentionDays;
 
-    public AdminController(JdbcClient jdbc, AuditService audit, HousekeepingService housekeeping, MaintenanceMode maintenance) {
+    public AdminController(JdbcClient jdbc, AuditService audit, HousekeepingService housekeeping, MaintenanceMode maintenance,
+            LocalModelsProperties properties) {
+        _retentionDays = properties.housekeeping().conversationRetentionDays();
         _jdbc = jdbc;
         _audit = audit;
         _housekeeping = housekeeping;
@@ -62,9 +66,41 @@ public class AdminController {
         return _audit.find(blank(user), blank(action), from, to, Math.min(Math.max(limit, 1), 1000), Math.max(offset, 0));
     }
 
+    /**
+     * Conversations of all users with their message count and the tools used (screen "Conversations"). The conversation itself is read with GET
+     * /api/conversations/{id}, read-only for an administrator who is not its owner.
+     */
+    @GetMapping("/conversations")
+    public List<ConversationSummary> conversations(@RequestParam(defaultValue = "500") int limit) {
+        return _jdbc.sql("""
+                SELECT c.id, c.user_name, c.title, c.created_at, c.last_message_at,
+                       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.role IN ('user', 'assistant')) AS message_count,
+                       (SELECT string_agg(DISTINCT m.tool_name, ',' ORDER BY m.tool_name) FROM messages m
+                         WHERE m.conversation_id = c.id AND m.role = 'tool' AND m.tool_name IS NOT NULL) AS tools,
+                       EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'tool' AND m.tool_name = 'write_file'
+                                 AND m.content NOT LIKE 'rejected by the user:%') AS write_approved,
+                       EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'tool' AND m.tool_name = 'write_file'
+                                 AND m.content LIKE 'rejected by the user:%') AS write_rejected
+                FROM conversations c ORDER BY c.last_message_at DESC LIMIT ?""")
+                .param(Math.min(Math.max(limit, 1), 2000))
+                .query((rs, row) -> {
+                    String tools = rs.getString("tools");
+                    OffsetDateTime last = rs.getObject("last_message_at", OffsetDateTime.class);
+                    return new ConversationSummary(rs.getLong("id"), rs.getString("user_name"), rs.getString("title"), rs.getObject("created_at", OffsetDateTime.class),
+                            last, rs.getLong("message_count"), tools == null ? List.of() : List.of(tools.split(",")), rs.getBoolean("write_approved"),
+                            rs.getBoolean("write_rejected"), last.plusDays(_retentionDays));
+                })
+                .list();
+    }
+
     @PostMapping("/housekeeping")
     public HousekeepingService.Result housekeeping() {
         return _housekeeping.run();
+    }
+
+    /** One row of the conversations of all users; deleteOn is when the housekeeping deletes it if nothing more is written. */
+    public record ConversationSummary(long id, String userName, String title, OffsetDateTime createdAt, OffsetDateTime lastMessageAt, long messageCount,
+            List<String> tools, boolean writeApproved, boolean writeRejected, OffsetDateTime deleteOn) {
     }
 
     private long count(String sql) {

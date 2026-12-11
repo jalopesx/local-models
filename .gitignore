@@ -33,3 +33,6 @@ __pycache__/
 # Spike test credentials (generated locally)
 tools/spikes/**/spike.env
 tools/spikes/**/target/
+
+# Front end (src/web-ui): dependencies installed by npm
+src/web-ui/node_modules/

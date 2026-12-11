@@ -5,9 +5,9 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.10 (draft for review)
+**Version:** 0.11 (draft for review)
 **Date:** 2026-12-11
-**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3), `mcp-server` (phase P4)
+**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3), `mcp-server` (phase P4), `web-server` back end (phase P5) and front end (phase P6)
 
 <div style="page-break-after: always;"></div>
 
@@ -125,6 +125,17 @@ Allowed communication paths (described by the network policies of section 9.3):
 - Knowledge base: themes and documents, with processing status (`administrator`; read-only list for `user`)
 - Conversations of all users (`administrator`)
 - Backups: create, list (status and size), download and restore backups (`administrator`)
+- Overview of the system and the audit log (`administrator`); the maintenance page shown to every user while a restore runs
+
+Implementation (phase P6), in `src/web-ui/`:
+
+- **Dependencies:** React only at run time (no router, UI or state library); Vite to build, Vitest, Testing Library and axe-core to test. A small router (`src/lib/router.js`) maps the browser paths `/chat/{id}`, `/knowledge/{id}`, `/admin/...`; the `web-server` forwards these paths to `index.html` (`SpaController`), so a reload or a bookmark opens the same screen.
+- **Styles:** `src/styles/tokens.css` holds every colour, font and size of the style guide as CSS variables; `base.css` (buttons, badges, fields, tables, dialogs, focus ring), `layout.css` (rail, list, content, context panel, breakpoints), `chat.css` and `admin.css` use only these variables (checked by a test). No inline `<style>` and no scripts from other origins, so the Content-Security-Policy stays `default-src 'self'`.
+- **Answers:** Markdown from the model is turned into React elements by a small renderer (`src/lib/markdown.jsx`): no HTML from an answer or a web page is ever inserted in the page, and only `http`/`https` links are kept (opened in a new tab without referrer).
+- **Chat stream:** the Server-Sent Events of `POST /api/conversations/{id}/messages` are read with `fetch` and a stream reader (`EventSource` cannot send a POST with the CSRF header).
+- **Session:** a 401 answer sends the browser to the login and keeps the unsent message (`sessionStorage`); sign-out is a `POST /logout` with `Accept: application/json`, which returns the auth-server logout address. The page asks `/api/status` every 30 s (every 3 s during maintenance) and shows the maintenance page while a restore runs.
+- **Breakpoints:** wide ≥ 1440 px, large 1200–1439, medium 900–1199 (context panel over the chat), small < 900 (navigation and history in a drawer, context panel as a bottom sheet).
+- **Build:** Maven runs `npm ci` and `npm run build` (output in `target/classes/static`, packaged in the jar) and `npm test` in the `test` phase, with the Node.js installed on the PC (`exec-maven-plugin`; nothing is downloaded). `-DskipTests` also skips the front-end tests; `-Dweb-ui.skip=true` leaves the front end out.
 
 ### 5.2 `mcp-server`
 
@@ -551,3 +562,5 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D22 | `web-server` (P5): Spring Boot 4.2 with `JdbcClient` and Flyway (no JPA); a small MCP client over the JDK HTTP client (only `tools/list` and `tools/call` are needed, the `mcp-server` is stateless); chat answers streamed with `SseEmitter` on virtual threads; the turn waiting for a confirmation is saved as JSON (`pending_confirmations.state`), so it survives until it is answered or expires. | The MCP Java SDK adds a reactive stack for two calls; JPA adds nothing for these simple tables. |
 | D23 | Backup and restore Jobs built by the `web-server` from a fixed template, created with `fieldValidation=Ignore`. | The Kubernetes Java client 28 sends empty lists for fields newer than the Docker Desktop cluster (1.36), which strict validation refuses; the template is typed, so nothing can be misspelled. |
 | D24 | During a restore, maintenance mode starts before the safety backup (not after). | Nothing can change between the safety backup and the restore. |
+| D25 | Front end (P6) with React only at run time, a small router of its own and a Markdown renderer that never inserts HTML; built by Maven with the PC's Node.js (`exec-maven-plugin`). | Fewer dependencies to audit in an offline system; answers and web pages are untrusted content. |
+| D26 | After a failed restore the application stays in maintenance mode, but administrators can still list the backups and start a restore (for example of the safety backup) from the maintenance page. | Otherwise a failed restore could only be repaired with `kubectl`. |

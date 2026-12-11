@@ -1,0 +1,419 @@
+/* Application layout: navigation rail, list column, main area, context panel, and the breakpoints of the selected design (A + C):
+   >= 1440 px full rail (compact when the context panel is open); 1200-1439 px compact rail; 900-1199 px compact rail, collapsible list,
+   panel over the chat; < 900 px drawer for navigation and history, panel as a bottom sheet. */
+
+.app {
+    display: grid;
+    grid-template-columns: var(--rail-width) 1fr;
+    height: 100%;
+    min-height: 0;
+}
+
+.app.rail-compact {
+    grid-template-columns: var(--rail-compact-width) 1fr;
+}
+
+.app.size-small {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+}
+
+.app-main {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* ---------- Navigation rail ---------- */
+
+.rail {
+    background: var(--bps-white);
+    border-right: 1px solid var(--bps-border);
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-5) var(--space-4);
+    gap: var(--space-1);
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.rail .logo-full {
+    margin-bottom: var(--space-6);
+}
+
+.rail-section {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--bps-muted);
+    letter-spacing: 0.06em;
+    margin: var(--space-4) 0 var(--space-1) var(--space-3);
+}
+
+.nav-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 9px var(--space-3);
+    border-radius: var(--radius-small);
+    font: inherit;
+    font-size: 15px;
+    color: var(--bps-graphite);
+    text-decoration: none;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+}
+
+.nav-item:hover {
+    background: var(--bps-stone-tint);
+}
+
+.nav-icon {
+    width: 18px;
+    text-align: center;
+    color: var(--bps-muted);
+    flex: none;
+}
+
+.nav-item[aria-current="page"] {
+    background: var(--bps-red-tint);
+    color: var(--bps-red-dark);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--bps-red);
+}
+
+.nav-item[aria-current="page"] .nav-icon {
+    color: var(--bps-red);
+}
+
+.rail-user {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--bps-border);
+    font-size: 14px;
+    flex-wrap: wrap;
+}
+
+.rail-user-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Compact rail: icons only (the labels stay for screen readers). */
+.rail-compact .rail {
+    align-items: center;
+    padding: var(--space-4) 0;
+}
+
+.rail-compact .rail .logo-full {
+    display: none;
+}
+
+.rail .logo-symbol {
+    display: none;
+}
+
+.rail-compact .rail .logo-symbol {
+    display: block;
+    margin-bottom: var(--space-5);
+}
+
+.rail-compact .nav-item {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+}
+
+.rail-compact .nav-label,
+.rail-compact .rail-section,
+.rail-compact .rail-user-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.rail-compact .rail-user {
+    justify-content: center;
+    padding: var(--space-3) 0 0;
+    flex-direction: column;
+}
+
+/* ---------- Top bar and drawer (small screens) ---------- */
+
+.topbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--bps-border);
+    background: var(--bps-white);
+    font-weight: 600;
+    min-width: 0;
+}
+
+.topbar-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(320px, 85vw);
+    background: var(--bps-white);
+    border-right: 1px solid var(--bps-stone);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+.drawer .rail {
+    border-right: 0;
+    flex: none;
+}
+
+.drawer-list {
+    padding: 0 var(--space-4) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.shade {
+    position: fixed;
+    inset: 0;
+    background: var(--bps-shade);
+    z-index: 55;
+    border: 0;
+    padding: 0;
+}
+
+/* ---------- Workspace: list column + content (+ context panel) ---------- */
+
+.workspace {
+    display: grid;
+    grid-template-columns: var(--list-width) minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    position: relative;
+}
+
+.workspace.with-panel {
+    grid-template-columns: var(--list-width) minmax(0, 1fr) var(--panel-width);
+}
+
+.workspace.no-list {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace.no-list.with-panel {
+    grid-template-columns: minmax(0, 1fr) var(--panel-width);
+}
+
+.size-medium .workspace.with-panel {
+    grid-template-columns: var(--list-width) minmax(0, 1fr);
+}
+
+.size-medium .workspace.no-list.with-panel,
+.size-small .workspace.with-panel,
+.size-small .workspace {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.list-column {
+    background: var(--bps-ivory);
+    border-right: 1px solid var(--bps-border);
+    padding: var(--space-5) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.list-column h2 {
+    font-size: 16px;
+    margin-bottom: var(--space-2);
+}
+
+.list-column > .btn {
+    margin-bottom: var(--space-3);
+}
+
+.list-group {
+    font-size: 12px;
+    color: var(--bps-muted);
+    margin: var(--space-3) 0 0 var(--space-2);
+}
+
+.list-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    font-size: 14px;
+    color: var(--bps-graphite);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-small);
+    border: 1px solid transparent;
+    background: none;
+    cursor: pointer;
+}
+
+.list-item:hover {
+    background: var(--bps-stone-tint);
+}
+
+.list-item[aria-current="true"] {
+    background: var(--bps-white);
+    border-color: var(--bps-border);
+    font-weight: 600;
+}
+
+.list-item-meta {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--bps-muted);
+}
+
+.list-footer {
+    margin-top: auto;
+    padding-top: var(--space-4);
+}
+
+.content {
+    display: flex;
+    flex-direction: column;
+    background: var(--bps-white);
+    min-width: 0;
+    min-height: 0;
+}
+
+.content-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-6);
+    border-bottom: 1px solid var(--bps-border);
+    flex-wrap: wrap;
+}
+
+.content-header h1 {
+    font-size: 20px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.header-actions {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.page {
+    padding: var(--space-5) var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1;
+}
+
+.toolbar {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.toolbar .input {
+    max-width: 320px;
+}
+
+/* ---------- Context panel ---------- */
+
+.context-panel {
+    background: var(--bps-ivory);
+    border-left: 1px solid var(--bps-border);
+    padding: var(--space-5) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* 900-1199 px: over the chat, at the right. */
+.size-medium .context-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--panel-width);
+    max-width: 90%;
+    z-index: 20;
+    border-left: 1px solid var(--bps-stone);
+}
+
+/* < 900 px: bottom sheet. */
+.size-small .context-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 62%;
+    z-index: 60;
+    border-left: 0;
+    border-top: 1px solid var(--bps-stone);
+    border-radius: 16px 16px 0 0;
+    padding-top: var(--space-3);
+}
+
+.sheet-handle {
+    display: none;
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bps-stone);
+    align-self: center;
+}
+
+.size-small .sheet-handle {
+    display: block;
+}
+
+/* 900-1199 px: the list column can be hidden to give the chat more room. */
+.size-medium .workspace.list-hidden {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.size-medium .workspace.list-hidden .list-column {
+    display: none;
+}
+
+@media (max-width: 1199px) {
+    .content-header,
+    .page {
+        padding-left: var(--space-4);
+        padding-right: var(--space-4);
+    }
+}

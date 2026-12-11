@@ -137,7 +137,8 @@ public class BackupService {
     void runRestore(CurrentUser user, BackupRecord backup, String clientIp) {
         Duration timeout = Duration.ofMinutes(_settings.jobTimeoutMinutes());
         // Maintenance first, so that nothing changes between the safety backup and the restore.
-        _maintenance.enter("Restoring the backup of " + backup.requestedAt() + ": taking a safety backup of the current data.");
+        _maintenance.enter("Restoring the backup of " + backup.requestedAt() + ": taking a safety backup of the current data.", user.name(),
+                backup.requestedAt().toString());
         BackupRecord safety = insert("safety", user.name());
         runBackup(safety);
         if (!"completed".equals(get(safety.id()).status())) {
@@ -147,7 +148,7 @@ public class BackupService {
             insertRestore(backup.folder(), safety.folder(), user.name(), "failed", "the safety backup failed; nothing was restored");
             return;
         }
-        _maintenance.update("Restoring the backup of " + backup.requestedAt() + ". The application will be back in a few minutes.");
+        _maintenance.update(MaintenanceMode.STEP_RESTORE, "Restoring the backup of " + backup.requestedAt() + ". The application will be back in a few minutes.");
         KubernetesJobs.JobResult result;
         try {
             result = _jobs.run("restore", jobName("restore"), Map.of("BACKUP_FOLDER", backup.folder()), timeout);
@@ -157,11 +158,13 @@ public class BackupService {
         if (!result.succeeded()) {
             // The databases may be partly restored: stay in maintenance mode until an administrator restores again (the safety backup).
             LOG.error("RESTORE of {} failed: {}", backup.folder(), result.log());
-            _maintenance.update("The restore failed. An administrator must restore again (for example the safety backup " + safety.folder() + ").");
+            _maintenance.update(MaintenanceMode.STEP_FAILED,
+                    "The restore failed. An administrator must restore again (for example the safety backup " + safety.folder() + ").");
             String error = tail(result.log());
             tryRecord(() -> insertRestore(backup.folder(), safety.folder(), user.name(), "failed", error));
             return;
         }
+        _maintenance.update(MaintenanceMode.STEP_RESTART, "Data restored. Restarting the services; the application will be back in a moment.");
         for (String deployment : _settings.restartDeployments()) {
             try {
                 _jobs.restart(deployment.strip(), timeout);

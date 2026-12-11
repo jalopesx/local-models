@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete; P5 complete (the chat in the cluster waits for issue #9).
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete; P5 complete (the chat in the cluster waits for issue #9); P6 complete.
 
 <div style="page-break-after: always;"></div>
 
@@ -238,6 +238,12 @@ Work can start against mock APIs while P5 is in progress.
 Tests: component tests (Vitest + Testing Library), including role-based visibility, the confirmation card, and that status is never shown by colour alone. Accessibility checks with axe in the component tests.
 
 Acceptance: all screens implemented as in the prototypes; keyboard navigation and focus ring on every interactive element.
+
+**Done.** Changes from the plan:
+- The *Users* entry of the rail opens the auth-server console (user management stays in Keycloak, decision D19), not a screen of its own.
+- Added an audit log screen and `GET /api/admin/conversations` (summary per conversation), needed by the overview and the conversations screen.
+- After a failed restore, administrators can restore again from the maintenance page (decision D26).
+- Colour contrast is checked against the style guide, not by axe (jsdom has no layout); a test checks that every colour comes from the tokens.
 
 ### P7 — Network policies
 
