@@ -46,6 +46,20 @@ def docx_bytes():
     return buffer.getvalue()
 
 
+def interleaved_docx_bytes():
+    import docx
+    document = docx.Document()
+    document.add_heading("Remote work", level=1)
+    table = document.add_table(rows=1, cols=2)
+    table.rows[0].cells[0].text = "Allowance"
+    table.rows[0].cells[1].text = "35 EUR"
+    document.add_heading("Travel", level=1)
+    document.add_paragraph("Flights need approval.")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
 class ExtractionTest(unittest.TestCase):
 
     def setUp(self):
@@ -70,6 +84,11 @@ class ExtractionTest(unittest.TestCase):
         self.assertEqual("Remote work", blocks[1].section)
         self.assertIn(EN, blocks[1].text)
         self.assertIn("Allowance | 35 EUR", [b.text for b in blocks])
+
+    def test_docx_tables_keep_their_document_order_and_section(self):
+        blocks = self.extractor.extract("docx", interleaved_docx_bytes())
+        self.assertEqual(["Remote work", "Allowance | 35 EUR", "Travel", "Flights need approval."], [block.text for block in blocks])
+        self.assertEqual(["Remote work", "Remote work", "Travel", "Travel"], [block.section for block in blocks])
 
     def test_html_without_scripts_and_styles(self):
         html = ("<html><head><style>p{color:red}</style><script>alert('x')</script></head><body>"

@@ -119,24 +119,27 @@ class Extractor:
 
     def _docx(self, data):
         import docx
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
         try:
             document = docx.Document(io.BytesIO(data))
         except Exception as error:
             raise ExtractionError("the DOCX document cannot be opened: " + str(error))
         blocks, section = [], None
-        for paragraph in document.paragraphs:
-            text = paragraph.text.strip()
-            if not text:
-                continue
-            style = (paragraph.style.name if paragraph.style is not None else "") or ""
-            if style.lower().startswith(("heading", "title")):
-                section = text
-            blocks.append(Block(text, section=section))
-        for table in document.tables:
-            for row in table.rows:
-                cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
-                if cells:
-                    blocks.append(Block(" | ".join(cells), section=section))
+        for element in document.iter_inner_content():
+            if isinstance(element, Paragraph):
+                text = element.text.strip()
+                if not text:
+                    continue
+                style = (element.style.name if element.style is not None else "") or ""
+                if style.lower().startswith(("heading", "title")):
+                    section = text
+                blocks.append(Block(text, section=section))
+            elif isinstance(element, Table):
+                for row in element.rows:
+                    cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                    if cells:
+                        blocks.append(Block(" | ".join(cells), section=section))
         return blocks
 
     # --- HTML, Markdown, text --------------------------------------------------------------------
