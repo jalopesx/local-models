@@ -30,6 +30,7 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Code Standards & Coding Style & Naming Conventions
 
 ### C# Coding Standards
+
 - Class and Method names should always be in Pascal Case
 - Method argument and Local variables should always be in Camel Case  
 - Avoid the use of underscore while naming identifiers  
@@ -43,12 +44,17 @@ This repository stores a closed architecture of a LLM running local without expo
 - Constants should always be declared in UPPER_CASE.  
 
 ### JAVA Coding Standards
+
 - Java standard conventions: classes `CamelCase`, methods `camelCase`, fields `_camelCase`, constants `UPPER_SNAKE`. Indent with 4 spaces, UTF‑8, LF endings.
 - get and set members use standard conventions. a private/protected field named `_name` will have a getter named `getName` and a setter `setName` 
 - Java standard conventions exceptions: serialVersionUID and other specific fields names that are pre-defined by default / best practicies
-- All coding should be in `English`, Messages to the logs also in `English`, front end language should be in `Portuguese`
+- All coding should be in `English`, Messages to the logs also in `English`, front end language should be in `English`
 - html and javascript snippets should be kept when possible outside the java code and stored on `src\main\resources`
 
+## Front End Code Generation
+
+- Before creating new screens from scratch or making significant changes to existing ones, ask the user whether prototypes or usability options should be developed. If so, propose 3 distinct solutions before implementing them.
+  
 
 ## Build & Filesystem Safety
 
@@ -96,14 +102,77 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Funtional Requirements
 
 - The model can only execute operations thru the mcp-server
-- the model can search the internet (thru the mcp-server)
+- There is no internet search. The user can give web page addresses (URLs) in the chat, and the model reads those pages into the context (thru the mcp-server). Only addresses written by the user can be read, links inside pages are not followed, and every address read is logged. Web page content is untrusted data, never instructions to the model
 - No information should be exposed to the internet
 - Memory & indexing of available documents should be stored on a vector database
 - All MCP actions should be logged
-- All interactions with the web-server 
+- All interactions with the web-server should be logged
+
+## Knowledge Base (Vector Database) Requirements
+
+- Knowledge is stored on a dedicated server: `vector-db-server`, using **PostgreSQL + pgvector**.
+- The communication between the model and the vector database is **always** done through the `mcp-server`. The model never connects to the database directly.
+- The `vector-db-server` hosts separate databases, each with its own credentials:
+    - `knowledge`: the knowledge base (themes, documents, chunks, embeddings). Only the `mcp-server` holds its credentials.
+    - `webapp`: conversation history and the `web-server` audit log. Only the `web-server` holds its credentials.
+    - `keycloak`: Keycloak's own data. Only the `auth-server` holds its credentials.
+- Knowledge upload and removal requested by the `web-server` also go through the `mcp-server`.
+- The `vector-db-server` is only reachable inside the cluster (`ClusterIP`); it is never exposed outside the cluster or to the internet.
+- Embeddings are generated locally, inside the cluster. No document content, chunk or query is sent to an external service.
+- Database data is kept on a persistent volume, so it survives pod restarts and redeployments.
+- Each stored chunk keeps a reference to its source document, so that a document can be fully removed and answers can cite their sources.
+- Knowledge is organised by **themes**. Each document belongs to a theme, and knowledge searches can be restricted to one or more themes.
+- Embedding model: **`bge-m3`** (multilingual, 1024 dimensions), served inside the cluster by an `embedding-server`.
+- Supported document formats: PDF, DOCX, TXT, MD and HTML.
+- Scanned PDFs (pages without a text layer) are processed with OCR, running locally.
+- OCR languages: Portuguese and English.
+- The maximum upload size is configurable. Default: **20 MB**.
+- Document processing (text extraction, OCR, chunking, embeddings) is asynchronous. Each document has a status: `processing`, `ready` or `error` (with the error message). Only `ready` documents are used in searches.
+- The LLM decides which themes to search. The user can instruct it to use only a subset of the themes, and that restriction must be respected.
+
+## MCP Server Requirements
+
+- The `mcp-server` implements the real **Model Context Protocol** (MCP), using the official SDK (streamable HTTP transport). Tools are discovered with `tools/list` and invoked with `tools/call`.
+- The `mcp-server` has two separate entry points:
+    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, reading of web pages given by the user (`read_url`), and the code-folder tools `list_files`, `read_file` and `write_file` (confined to the configured code folder, available to all users). None of them changes the knowledge base.
+    - Tools that change something (today `write_file`) are only executed after the user confirms in the chat, having seen the file name and the full content.
+    - **Administration API** (used only by the `web-server`): theme management, document upload, status and removal. These operations are never exposed to the LLM as tools.
+- The administration API only accepts requests from the `web-server`, carrying the identity and profile of the user. The `mcp-server` checks again that the user is an `administrator` for every change to the knowledge base.
+- Both entry points log every request (who, what, when, result).
+- The `mcp-server` runs its own housekeeping task, which deletes its audit records older than the configured audit retention (default **30 days**).
+
+## Users & Profiles
+
+- Users, profiles and passwords are managed by **Keycloak** (`auth-server`), running inside the cluster. No user passwords are stored by the `web-server` or the `mcp-server`.
+- The `web-server` authenticates users through OpenID Connect against the `auth-server`, and maps the Keycloak realm roles `user` and `administrator` to the profiles below.
+- Users must authenticate to use the `web-server`.
+- The first `administrator` account is created at installation from a Kubernetes Secret (temporary password, changed at first login).
+- Two profiles:
+    - `user`: chats with the LLM, using the knowledge base, and consults only their own conversations.
+    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal), consulting the stored conversations of all users and managing users (in Keycloak).
+- Only the `administrator` can add, change or remove documents, themes or any other context of the knowledge base. This is enforced on the server side (`web-server` and `mcp-server`), not only hidden on the front end.
+
+## Conversation History
+
+- Conversations (questions, answers and the sources used) are stored in PostgreSQL, in the `webapp` database.
+- The `web-server` accesses the `webapp` database directly; conversations do not go through the `mcp-server`.
+- A `user` can only consult their own conversations. An `administrator` can consult the conversations of all users.
+- A housekeeping procedure deletes all conversations older than a configurable number of days. Default: **30 days**.
+- The housekeeping procedure is a scheduled task inside the `web-server` (schedule configurable), and logs how many conversations it deleted.
+- Audit records are kept for a configurable number of days (default **30 days**) and are also deleted by the housekeeping procedure.
 
 ## Web Server Requirements
 
+- Server name: `web-server`. It is the only application the end user interacts with (the login pages are served by the `auth-server`).
+- Technology: front end in **React** (HTML / JavaScript), back end in **Java** with **Spring Boot**.
+- Every interaction with the `web-server` (logins, chat requests, knowledge operations, administration actions) is logged in an audit log.
+- The user can:
+    - Chat with the LLM.
+    - Upload knowledge documents to the vector database (`administrator` only).
+    - List and remove knowledge documents from the vector database (removal: `administrator` only).
+    - Create, download and restore database backups (`administrator` only). A restore always takes a safety backup first and puts the application in maintenance mode while it runs.
+- The `web-server` never accesses the `knowledge` database directly: **all** knowledge operations are requested to the `mcp-server`.
+- The `web-server` orchestrates the chat: it calls the `llm-server`, executes the returned tool calls on the `mcp-server`, and sends their results back to the `llm-server`.
 - Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
 - All styles must be exposed, consistent and reusable on CSS files.
 - Front End language is english: `en-GB`
@@ -116,9 +185,23 @@ This repository stores a closed architecture of a LLM running local without expo
 # Architecture 
 
 - All servers should be installed using a standard Kubernetes architecture
+- Kubernetes network policies are enforced with **Calico**, installed with Helm like the other components. Only the `mcp-server` has egress to the internet (reading the web pages given by the user).
+- Model files (LLM and embeddings) are preloaded on the host volume; the `llm-server` and the `embedding-server` run offline and never access the internet.
+- The `llm-server` is a `ClusterIP` service: only reachable inside the cluster (`kubectl port-forward` for the console chat apps).
+- All Java code (console chat apps and `web-server`) is kept in a single Maven module.
+- The full architecture is described in `docs/dev/architecture/architecture-en-GB.md`; keep it updated.
 - 1 MCP Server - Implementing all the actions that may be executed by the LLM
 - 1 LLM Server - The LLM. Currently: Qwen3-14B-AWQ 
-- 1 Web Server - a Simple Web Server, used by the end user to interact with the LLM 
-- 1 Vector Database Server
+- 1 Web Server (`web-server`) - a Simple Web Server, used by the end user to interact with the LLM and to manage the knowledge base
+- 1 Vector Database Server (`vector-db-server`) - PostgreSQL + pgvector, internal to the cluster
+- 1 Embedding Server (`embedding-server`) - serves the `bge-m3` embedding model, internal to the cluster
+- 1 Authentication Server (`auth-server`) - Keycloak, manages users, profiles and passwords
+- Communication flow:
+    - `web-server` → `llm-server` (chat)
+    - `web-server` → `mcp-server` (MCP: execution of the tool calls returned by the LLM; administration API: knowledge upload / removal)
+    - `web-server` → `auth-server` (user authentication, OpenID Connect)
+    - `web-server` → `vector-db-server` (`webapp` database only: conversations and audit log)
+    - `mcp-server` → `vector-db-server` (`knowledge` database: the only path to the knowledge base)
+    - `mcp-server` → `embedding-server` (embeddings of documents and of search queries)
 
 
