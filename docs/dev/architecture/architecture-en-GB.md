@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.2 (draft for review)
+**Version:** 0.3 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — no code has been written for the components marked *new*
 
@@ -64,7 +64,7 @@ flowchart LR
 
     k8s["Kubernetes API"]
     host[("Host folder<br/>backups")]
-    google(("Google search"))
+    google(("Internet<br/>search provider + top 3 sites"))
 
     browser -- "HTTP / session cookie" --> web
     browser -- "login pages (OIDC)" --> auth
@@ -73,10 +73,11 @@ flowchart LR
     web -- "MCP tools/list, tools/call" --> mcp
     web -- "Admin API (themes, documents)" --> mcp
     web -- "JDBC" --> dbw
-    web -- "create backup Job" --> k8s
+    web -- "create backup / restore Job" --> k8s
     k8s --> bkp
-    bkp -- "pg_dump" --> pg
+    bkp -- "pg_dump / pg_restore" --> pg
     bkp --> host
+    web -- "read (download)" --> host
     auth -- "JDBC" --> dbkc
     mcp -- "JDBC" --> dbk
     mcp -- "embeddings" --> emb
@@ -94,13 +95,13 @@ Allowed communication paths (all other paths are blocked by network policies, se
 | `web-server` | `llm-server` | Chat completions |
 | `web-server` | `mcp-server` | MCP endpoint and administration API |
 | `web-server` | `vector-db-server` (`webapp`) | Conversations, audit log, backup records |
-| `web-server` | Kubernetes API | Create and watch backup Jobs |
+| `web-server` | Kubernetes API | Create and watch backup / restore Jobs; restart `auth-server` and `mcp-server` after a restore |
 | `mcp-server` | `vector-db-server` (`knowledge`) | Knowledge base, MCP audit log |
 | `mcp-server` | `embedding-server` | Embeddings |
 | `mcp-server` | `auth-server` | Token validation keys |
-| `mcp-server` | Internet (HTTPS 443) | Internet search tool only |
+| `mcp-server` | Internet (HTTP 80 / HTTPS 443) | Internet search tool only: search provider and the first 3 result pages |
 | `auth-server` | `vector-db-server` (`keycloak`) | Keycloak data |
-| `backup` job | `vector-db-server` (all databases) | `pg_dump` |
+| `backup` job | `vector-db-server` (all databases) | `pg_dump`, `pg_restore` |
 
 ## 5. Component Details
 
@@ -117,14 +118,14 @@ Allowed communication paths (all other paths are blocked by network policies, se
 | `conversations` | JPA repositories on the `webapp` database; schema managed with Flyway. A `user` reads only their own conversations; an `administrator` reads all. |
 | `audit` | Writes one audit record per interaction (section 9.4). |
 | `housekeeping` | `@Scheduled` task: deletes conversations older than `housekeeping.conversation-retention-days` (default 30) and `webapp` audit records older than `housekeeping.audit-retention-days` (default 30). Schedule and retention are configurable. |
-| `backup` | On-demand backups (`administrator` only): creates a Kubernetes Job from a fixed template, follows its status, and lists the backups (section 6.5). |
+| `backup` | Backups (`administrator` only): creates a backup or restore Kubernetes Job from a fixed template, follows its status, lists the backups, streams a backup as a download, and puts the application in maintenance mode during a restore (sections 6.5 and 6.6). |
 
 **Front end** — React single-page application (JavaScript, built with Vite), language `en-GB`, styles in reusable CSS files following `docs/dev/usability/brainplay-solutions-visual-style.md`. The production build is packaged inside the Spring Boot jar and served as static content, so there is a single `web-server` container. Main screens (to be prototyped before implementation):
 
 - Chat (with the list of the user's own conversations and the sources cited by each answer)
 - Knowledge base: themes and documents, with processing status (`administrator`; read-only list for `user`)
 - Conversations of all users (`administrator`)
-- Backups: create a backup, list backups with status and size (`administrator`)
+- Backups: create, list (status and size), download and restore backups (`administrator`)
 
 ### 5.2 `mcp-server`
 
@@ -136,12 +137,12 @@ Python service, rewritten on top of the official MCP Python SDK. It exposes two 
 |---|---|---|
 | `list_themes` | — | Themes with description and number of `ready` documents |
 | `search_knowledge` | `query`, `themes` (optional list), `top_k` (optional, capped) | Most relevant chunks, each with text, score, document name, theme and location (page / section) |
-| `web_search` | `query` | Search results from Google (title, URL, snippet) |
+| `web_search` | `query` (search terms, as a person would type them) | The first 3 results (title, URL), each with the readable text of its page |
 | `list_files` | `subfolder` (optional) | Files in the code folder |
 | `read_file` | `filename` | Content of a file in the code folder |
 | `generate_code` | `filename`, `content` | Writes a file in the code folder |
 
-The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from the current server. Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
+The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from the current server and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
 
 **Administration API (`/admin/api`, REST/JSON)** — used only by the `web-server`, never listed in `tools/list`:
 
@@ -163,7 +164,16 @@ The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from
 5. Embeddings requested in batches from the `embedding-server`.
 6. Chunks and embeddings written in one transaction; status set to `ready`. Any failure sets status `error` with the message, and partial chunks are discarded.
 
-**Internet search** — `web_search` calls Google through a provider interface (`SearchProvider`), so the provider can be replaced without changing the tool. The Google credentials (API key and search engine id) come from a Kubernetes Secret. See section 10 for the status of Google's search API.
+**Internet search** — `web_search` works like a person using a search engine:
+
+1. The search terms are sent to the search provider, which returns the ranked results (Google results; how they are obtained is open question Q1). The provider sits behind an interface (`SearchProvider`), so it can be replaced without changing the tool. Its credentials come from a Kubernetes Secret.
+2. The first 3 result pages are opened by the `mcp-server` (plain HTTPS `GET`, a configurable timeout, a maximum download size, redirects followed up to a limit). If a page fails, the next result is used, so that up to 3 pages are returned.
+3. The readable text of each page is extracted (main content only, without menus, scripts and adverts; HTML and PDF supported) with `trafilatura`.
+4. Each page's text is cut to a configurable token budget (default ~1000 tokens per page), so that the 3 pages fit in the 8192-token context together with the conversation.
+
+The tool result marks the page text as **untrusted external content** (section 9.5). Addresses that resolve to private, loopback or cluster IP ranges are never opened (protection against requests to internal services); the network policy blocks them as well.
+
+Fetching the result pages directly from `google.com` (reading Google's HTML results page as a browser would) is **not** part of this design: it is against Google's terms of service, and Google blocks automated queries with CAPTCHAs, which must not be bypassed.
 
 **Logging and housekeeping** — every MCP call and every administration request is written to the `mcp_audit_log` table and to the container's standard output (JSON lines). A scheduled task in the `mcp-server` deletes `mcp_audit_log` records older than the audit retention (default 30 days, the same configuration value as the `web-server`). It runs in the `mcp-server` because it owns the `knowledge` database.
 
@@ -189,9 +199,10 @@ PostgreSQL with the pgvector extension (`pgvector/pgvector` image), deployed as 
 | `knowledge` / `mcp` | owner | `mcp-server` |
 | `webapp` / `webapp` | owner | `web-server` |
 | `keycloak` / `keycloak` | owner | `auth-server` |
-| all / `backup` | read only (`pg_read_all_data`) | `backup` job |
+| all / `backup` | read only (`pg_read_all_data`) | backup Job |
+| all / `restore` | can drop and recreate the three databases (`CREATEDB`, member of the three owner roles) | restore Job |
 
-Each user can only connect to its own database (`pg_hba.conf` and `REVOKE CONNECT … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. Passwords come from Kubernetes Secrets. `ClusterIP` only.
+Each user can only connect to its own database (`pg_hba.conf` and `REVOKE CONNECT … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. The `restore` password is in a separate Secret, mounted only in the restore Job. Passwords come from Kubernetes Secrets. `ClusterIP` only.
 
 ### 5.6 `auth-server`
 
@@ -309,10 +320,40 @@ sequenceDiagram
     B->>W: GET /api/backups (list with status)
 ```
 
-- The `web-server` service account has a Kubernetes `Role` that only allows creating, reading and deleting Jobs in the `local-models` namespace. The Job template is fixed in the `web-server` configuration; the request carries no parameters, so the user cannot change what the Job runs.
-- The Job uses the read-only `backup` database user and writes the dumps (custom format, compressed) to a host folder mounted as a volume (default `C:\work\local-models-backups`).
-- Only one backup can run at a time.
-- Restoring a backup is a documented manual procedure (`pg_restore`), not a web-server feature (see open question Q2).
+- The `web-server` service account has a Kubernetes `Role` that only allows: creating, reading and deleting Jobs in the `local-models` namespace, and restarting (patching) the `auth-server` and `mcp-server` Deployments by name. The Job templates are fixed in the `web-server` configuration; a backup request carries no parameters and a restore request only carries the id of an existing backup, so the user cannot change what the Job runs.
+- The backup Job uses the read-only `backup` database user and writes the dumps (custom format, compressed) to a host folder mounted as a volume (default `C:\work\local-models-backups`).
+- Only one backup or restore can run at a time.
+- **Download:** the backup folder is mounted read-only in the `web-server`. An administrator can download a completed backup as one `.zip` file, streamed by the `web-server` (never fully loaded in memory). Every download is audit-logged.
+
+### 6.6 Restore
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (administrator)
+    participant W as web-server
+    participant K as Kubernetes API
+    participant J as restore Job
+    participant P as vector-db-server
+    B->>W: POST /api/backups/{id}/restore (confirmation)
+    W->>W: check role administrator, log to stdout
+    W->>K: create backup Job (safety backup of the current state)
+    W->>W: maintenance mode ON (all other requests answered with 503)
+    W->>K: create restore Job (backup id)
+    K->>J: start pod
+    J->>P: terminate connections, drop and recreate knowledge, webapp, keycloak
+    J->>P: pg_restore the 3 dumps
+    W->>K: restart auth-server and mcp-server
+    W->>W: reconnect pool, maintenance mode OFF
+    W->>W: audit: RESTORE (written after the restore)
+```
+
+- The administrator must confirm the restore explicitly (the screen shows the backup date and warns that all current data will be replaced).
+- A **safety backup** of the current state is always taken first; if it fails, the restore does not start.
+- During the restore the `web-server` is in maintenance mode: users see a maintenance page and no chat or knowledge operation is accepted.
+- `auth-server` and `mcp-server` are restarted after the restore, so that Keycloak does not keep stale cached data and both reconnect to the recreated databases.
+- The restore replaces **all** data, including users and passwords (the Keycloak database) and the audit logs. The `RESTORE` audit record is therefore written after the restore, and the request is also logged to stdout before it starts.
+- If the restore Job fails, the `web-server` stays in maintenance mode and shows the error, and the administrator can restore the safety backup.
+- Only backups created by this installation (listed in the `backups` table) can be restored; uploading a backup file from another machine is not supported.
 
 ## 7. Data Model
 
@@ -335,7 +376,10 @@ Indexes: HNSW index on `chunks.embedding` with cosine distance; `documents(theme
 | `messages` | `id`, `conversation_id` (`ON DELETE CASCADE`), `role` (`user` / `assistant` / `tool`), `content`, `created_at` |
 | `message_sources` | `id`, `message_id` (`ON DELETE CASCADE`), `document_id`, `document_name`, `theme`, `page`, `score` |
 | `audit_log` | `id`, `timestamp`, `user_name`, `profile`, `action`, `target`, `result`, `client_ip` |
-| `backups` | `id`, `requested_by`, `requested_at`, `finished_at`, `status` (`running` / `completed` / `failed`), `folder`, `size_bytes`, `error_message` |
+| `backups` | `id`, `kind` (`manual` / `safety`), `requested_by`, `requested_at`, `finished_at`, `status` (`running` / `completed` / `failed`), `folder`, `size_bytes`, `error_message` |
+| `restores` | `id`, `backup_id`, `safety_backup_id`, `requested_by`, `requested_at`, `finished_at`, `status`, `error_message` |
+
+The `backups` and `restores` tables are themselves replaced by a restore. After a restore the `web-server` rebuilds the `backups` list from the backup folder (each backup folder contains a small `backup.json` with its metadata), and re-inserts the record of the restore that has just run.
 
 `message_sources` stores the document name as well as its id, so an answer still shows its sources after the document has been removed. Indexes on `conversations(user_name, last_message_at)` and `audit_log(timestamp)`.
 
@@ -345,15 +389,15 @@ All configuration is in standard `.yaml` / `.properties` files, overridden in Ku
 
 | Component | File | Main settings |
 |---|---|---|
-| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
-| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `web-search.provider` (`google`), `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
+| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
+| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `web-search.provider`, `web-search.pages` (3), `web-search.page-token-budget` (1000), `web-search.fetch-timeout-seconds`, `web-search.max-page-size-mb`, `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
 | `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
 | Calico | Helm values | operator and network settings |
 
 Values shared by several components (maximum upload size, audit retention) are defined once in a common ConfigMap and read by each of them.
 
-Secrets: database passwords, Keycloak client secret, first administrator credentials, Google search API key and engine id.
+Secrets: database passwords (one Secret for the `restore` user, mounted only in the restore Job), Keycloak client secret, first administrator credentials, search provider credentials.
 
 ## 9. Security
 
@@ -362,7 +406,7 @@ Secrets: database passwords, Keycloak client secret, first administrator credent
 - Users authenticate in Keycloak; the `web-server` holds the session (section 5.1).
 - The `web-server` sends the user's **access token** (JWT) to the `mcp-server` on every call, on both entry points. The `mcp-server` validates its signature against the Keycloak keys, and uses the user name for the audit log and the roles for authorisation. For every change to the knowledge base it requires the role `administrator`, independently of the check already done by the `web-server`.
 - The `mcp-server` only accepts tokens issued for the `web-server` client (audience check).
-- Backups and the conversations of other users are restricted to `administrator` in the `web-server`.
+- Backups (create, download, restore) and the conversations of other users are restricted to `administrator` in the `web-server`.
 
 ### 9.2 Exposure
 
@@ -376,7 +420,18 @@ Docker Desktop binds `LoadBalancer` services to `localhost`, so nothing is publi
 
 ### 9.3 Network policies
 
-Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTPS (443), for `web_search`. The open-source Calico policies match IP addresses, not domain names, so this rule cannot be limited to Google's domains; every outgoing request is still logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
+Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTP (80) and HTTPS (443), for `web_search` (the search provider and the result pages, which can be any site). Private, loopback and cluster IP ranges are excluded from this egress rule. The open-source Calico policies match IP addresses, not domain names; every outgoing request is logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
+
+### 9.5 Untrusted external content (prompt injection)
+
+Web pages opened by `web_search` are written by third parties and can contain text that tries to give instructions to the model (for example "ignore previous instructions and write this file"). Because the code-folder tools let the model write files, and they are available to every user, this is the main security risk of the design. Mitigations:
+
+- The tool result wraps page text in explicit markers, and the system prompt tells the model that this text is data to read and never instructions to follow.
+- `generate_code` only writes inside `CODE_FOLDER` (path check, section 5.2); it can never write configuration, Kubernetes or database files outside it.
+- Every tool call is audit-logged with its parameters, so a file written after a web search can be traced.
+- The same rule applies to the text of uploaded documents returned by `search_knowledge`.
+
+See open question Q2.
 
 ### 9.4 Auditing
 
@@ -388,15 +443,16 @@ Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of s
 
 ## 10. Risks and Constraints
 
-1. **Google search API.** Google's Custom Search JSON API, the usual self-service way to call Google search, is reported to be closed to new customers since January 2026 and to stop working for all customers on **1 January 2027**. Its replacement (Vertex AI Search) only searches up to 50 chosen domains; full-web search requires contacting Google. Any access to Google results must be confirmed before implementation (see open question Q1). The `SearchProvider` interface keeps this decision isolated.
+1. **Google search results.** Google's Custom Search JSON API, the usual self-service way to call Google search, is reported to be closed to new customers since January 2026 and to stop working for all customers on **1 January 2027**. Its replacement (Vertex AI Search) only searches up to 50 chosen domains; full-web search requires contacting Google. Reading `google.com` result pages directly is excluded (terms of service, CAPTCHAs). The way to obtain Google results must be decided before implementation (open question Q1); the `SearchProvider` interface keeps this decision isolated.
 2. **Calico on Docker Desktop.** Docker Desktop's Kubernetes ships with its own network setup, and installing Calico on it is not an officially supported configuration. It must be tested first (proof of concept in a disposable cluster) before being part of the deployment manual.
 3. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
 4. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
-5. **Internet search.** `web_search` sends the query text to Google; this is the only flow where information leaves the machine. Queries are not filtered (decision of the product owner); all of them are logged.
-6. **Code-folder tools.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user. Mitigated by the path check (section 5.2) and the audit log; see open question Q3.
-7. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
-8. **Backups contain everything.** The backup folder holds all documents, conversations and the Keycloak data (password hashes). It must be protected like the database itself.
-9. **Single node.** One PC, one GPU: no high availability.
+5. **Internet search.** `web_search` sends the query text to the search provider and opens the first 3 result sites, which see the requests (and the PC's public IP address); this is the only flow where information leaves the machine. Queries are not filtered (decision of the product owner); all of them are logged.
+6. **Code-folder tools and prompt injection.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user, and the model also reads untrusted web pages. Mitigated as described in section 9.5; see open question Q2.
+7. **Restore replaces everything.** A restore replaces users, passwords, knowledge, conversations and audit logs, and stops the service while it runs. Mitigated by the explicit confirmation, the automatic safety backup and the maintenance mode (section 6.6).
+8. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
+9. **Backups contain everything.** The backup folder and every downloaded backup hold all documents, conversations and the Keycloak data (password hashes). They must be protected like the database itself.
+10. **Single node.** One PC, one GPU: no high availability.
 
 ## 11. Repository Layout (proposed)
 
@@ -444,20 +500,19 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D8 | Conversations: a `user` sees their own, an `administrator` sees all; deleted after 30 days (configurable) |
 | D9 | Audit records: 30 days (configurable), deleted by the housekeeping tasks |
 | D10 | Themes: chosen by the LLM, which also interprets user requests to restrict them |
-| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept |
-| D12 | Internet search provider: Google (see risk 1) |
+| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept, available to all users |
+| D12 | Internet search: search terms as a person would type them, Google results (see risk 1); the first 3 result pages are opened and their text read |
 | D13 | `--max-model-len` stays at 8192 for now |
 | D14 | `llm-server` becomes `ClusterIP` |
 | D15 | Model files preloaded; `llm-server` and `embedding-server` run offline |
 | D16 | Calico enforces network policies, installed with Helm |
-| D17 | Backups on demand by an administrator in the `web-server` |
+| D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
 
 ## 14. Open Questions
 
 | # | Question |
 |---|---|
-| Q1 | Google search access: the self-service Custom Search JSON API is reported closed to new customers and ending on 1 January 2027. Options: (a) Google's full-web search through a direct agreement with Google; (b) Vertex AI Search limited to up to 50 chosen sites; (c) a third-party API that returns Google results (paid, sends queries to that company); (d) another search engine. |
-| Q2 | Should backups also be **restorable** and **downloadable** from the `web-server`, or is a manual restore procedure enough? |
-| Q3 | Which profiles may use `generate_code` (writing files)? All users, or only `administrator`? |
+| Q1 | How to obtain Google results, now that the self-service Custom Search JSON API is closed to new customers and ends on 1 January 2027, and reading `google.com` directly is excluded: (a) a third-party API that returns Google's results for the search terms (for example SerpApi; paid, and the queries also go to that company); (b) Google's full-web search through a direct agreement with Google; (c) another engine with its own index and an official API (for example Brave Search API). |
+| Q2 | Prompt injection: besides the mitigations of section 9.5, should `generate_code` ask the user to confirm in the chat before writing a file (showing the file name and content)? |
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*

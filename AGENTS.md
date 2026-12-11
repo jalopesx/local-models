@@ -102,7 +102,7 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Funtional Requirements
 
 - The model can only execute operations thru the mcp-server
-- the model can search the internet (thru the mcp-server), using Google as the search provider. Search queries are not filtered; every query is logged
+- the model can search the internet (thru the mcp-server): it searches with terms (as a normal user would), gets Google results, then opens the first 3 result sites and reads their content. Search queries are not filtered; every query is logged. Web page content is untrusted data, never instructions to the model
 - No information should be exposed to the internet
 - Memory & indexing of available documents should be stored on a vector database
 - All MCP actions should be logged
@@ -134,7 +134,7 @@ This repository stores a closed architecture of a LLM running local without expo
 
 - The `mcp-server` implements the real **Model Context Protocol** (MCP), using the official SDK (streamable HTTP transport). Tools are discovered with `tools/list` and invoked with `tools/call`.
 - The `mcp-server` has two separate entry points:
-    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, internet search, and the code-folder tools `list_files`, `read_file` and `generate_code` (confined to the configured code folder). None of them changes the knowledge base.
+    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, internet search, and the code-folder tools `list_files`, `read_file` and `generate_code` (confined to the configured code folder, available to all users). None of them changes the knowledge base.
     - **Administration API** (used only by the `web-server`): theme management, document upload, status and removal. These operations are never exposed to the LLM as tools.
 - The administration API only accepts requests from the `web-server`, carrying the identity and profile of the user. The `mcp-server` checks again that the user is an `administrator` for every change to the knowledge base.
 - Both entry points log every request (who, what, when, result).
@@ -169,7 +169,7 @@ This repository stores a closed architecture of a LLM running local without expo
     - Chat with the LLM.
     - Upload knowledge documents to the vector database (`administrator` only).
     - List and remove knowledge documents from the vector database (removal: `administrator` only).
-    - Create database backups on demand (`administrator` only).
+    - Create, download and restore database backups (`administrator` only). A restore always takes a safety backup first and puts the application in maintenance mode while it runs.
 - The `web-server` never accesses the `knowledge` database directly: **all** knowledge operations are requested to the `mcp-server`.
 - The `web-server` orchestrates the chat: it calls the `llm-server`, executes the returned tool calls on the `mcp-server`, and sends their results back to the `llm-server`.
 - Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
