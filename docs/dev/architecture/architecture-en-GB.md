@@ -140,9 +140,9 @@ Python service, rewritten on top of the official MCP Python SDK. It exposes two 
 | `read_url` | `url` (an address given by the user) | Title, final URL and readable text of the page |
 | `list_files` | `subfolder` (optional) | Files in the code folder |
 | `read_file` | `filename` | Content of a file in the code folder |
-| `generate_code` | `filename`, `content` | Writes a file in the code folder (only after the user confirms, section 6.2) |
+| `write_file` | `filename`, `content` | Writes a file in the code folder: code or any other text content (only after the user confirms, section 6.2) |
 
-The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from the current server and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
+The code-folder tools (`list_files`, `read_file`, `write_file`) are kept from the current server (`write_file` replaces the former `generate_code`, since it can write code or any other text file) and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
 
 **Administration API (`/admin/api`, REST/JSON)** — used only by the `web-server`, never listed in `tools/list`:
 
@@ -270,7 +270,7 @@ The loop repeats while the LLM returns tool calls, up to a configurable limit (d
 - refuses a `read_url` call whose address was not written by the user in the conversation (section 5.2);
 - asks the user to confirm any tool that changes something, as described below.
 
-**User confirmation (`generate_code`).** Each MCP tool declares whether it only reads, using the standard MCP tool annotation `readOnlyHint`. The `web-server` executes read-only tools directly. For any other tool (today only `generate_code`), it pauses the loop and asks the user:
+**User confirmation (`write_file`).** Each MCP tool declares whether it only reads, using the standard MCP tool annotation `readOnlyHint`. The `web-server` executes read-only tools directly. For any other tool (today only `write_file`), it pauses the loop and asks the user:
 
 ```mermaid
 sequenceDiagram
@@ -278,12 +278,12 @@ sequenceDiagram
     participant W as web-server
     participant L as llm-server
     participant M as mcp-server
-    L-->>W: tool_call generate_code(filename, content)
+    L-->>W: tool_call write_file(filename, content)
     W->>W: store pending confirmation, audit: CONFIRMATION_REQUESTED
     W-->>B: SSE event: confirmation request (tool, file name, full content)
     B->>W: POST /api/chat/confirmations/{id} (approve or reject)
     alt approved
-        W->>M: MCP tools/call generate_code
+        W->>M: MCP tools/call write_file
         M-->>W: result
     else rejected or timed out
         W->>W: tool result "rejected by the user"
@@ -456,11 +456,11 @@ Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of s
 
 Web pages opened by `read_url` are written by third parties and can contain text that tries to give instructions to the model (for example "ignore previous instructions and write this file"). Because the code-folder tools let the model write files, and they are available to every user, this is the main security risk of the design. Mitigations:
 
-- `generate_code` never writes without the explicit confirmation of the user, who sees the file name and the full content first (section 6.2).
+- `write_file` never writes without the explicit confirmation of the user, who sees the file name and the full content first (section 6.2).
 - `read_url` only opens addresses written by the user (section 5.2), so injected text cannot make the server send data to other sites.
 
 - The tool result wraps page text in explicit markers, and the system prompt tells the model that this text is data to read and never instructions to follow.
-- `generate_code` only writes inside `CODE_FOLDER` (path check, section 5.2); it can never write configuration, Kubernetes or database files outside it.
+- `write_file` only writes inside `CODE_FOLDER` (path check, section 5.2); it can never write configuration, Kubernetes or database files outside it.
 - Every tool call is audit-logged with its parameters, so a file written after a web search can be traced.
 - The same rule applies to the text of uploaded documents returned by `search_knowledge`.
 
@@ -479,7 +479,7 @@ Web pages opened by `read_url` are written by third parties and can contain text
 2. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
 3. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
 4. **Reading web pages.** `read_url` opens the sites given by the user, which see the requests (and the PC's public IP address); this is the only flow where information leaves the machine. Addresses are not filtered beyond the rules of section 5.2; all of them are logged.
-5. **Code-folder tools and prompt injection.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user, and the model also reads untrusted web pages. Mitigated by the user confirmation and the other measures of section 9.5.
+5. **Code-folder tools and prompt injection.** `write_file` lets the LLM write files in the code folder, at the request of any authenticated user, and the model also reads untrusted web pages. Mitigated by the user confirmation and the other measures of section 9.5.
 6. **Restore replaces everything.** A restore replaces users, passwords, knowledge, conversations and audit logs, and stops the service while it runs. Mitigated by the explicit confirmation, the automatic safety backup and the maintenance mode (section 6.6).
 7. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
 8. **Backups contain everything.** The backup folder and every downloaded backup hold all documents, conversations and the Keycloak data (password hashes). They must be protected like the database itself.
@@ -531,7 +531,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D8 | Conversations: a `user` sees their own, an `administrator` sees all; deleted after 30 days (configurable) |
 | D9 | Audit records: 30 days (configurable), deleted by the housekeeping tasks |
 | D10 | Themes: chosen by the LLM, which also interprets user requests to restrict them |
-| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept, available to all users; `generate_code` only writes after the user confirms |
+| D11 | Code-folder tools `list_files`, `read_file`, `write_file` kept, available to all users; `write_file` only writes after the user confirms |
 | D12 | No internet search: the user gives web page addresses, which the model reads into the context with `read_url` (only addresses written by the user) |
 | D13 | `--max-model-len` stays at 8192 for now |
 | D14 | `llm-server` becomes `ClusterIP` |

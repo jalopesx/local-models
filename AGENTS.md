@@ -134,8 +134,8 @@ This repository stores a closed architecture of a LLM running local without expo
 
 - The `mcp-server` implements the real **Model Context Protocol** (MCP), using the official SDK (streamable HTTP transport). Tools are discovered with `tools/list` and invoked with `tools/call`.
 - The `mcp-server` has two separate entry points:
-    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, reading of web pages given by the user (`read_url`), and the code-folder tools `list_files`, `read_file` and `generate_code` (confined to the configured code folder, available to all users). None of them changes the knowledge base.
-    - Tools that change something (today `generate_code`) are only executed after the user confirms in the chat, having seen the file name and the full content.
+    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, reading of web pages given by the user (`read_url`), and the code-folder tools `list_files`, `read_file` and `write_file` (confined to the configured code folder, available to all users). None of them changes the knowledge base.
+    - Tools that change something (today `write_file`) are only executed after the user confirms in the chat, having seen the file name and the full content.
     - **Administration API** (used only by the `web-server`): theme management, document upload, status and removal. These operations are never exposed to the LLM as tools.
 - The administration API only accepts requests from the `web-server`, carrying the identity and profile of the user. The `mcp-server` checks again that the user is an `administrator` for every change to the knowledge base.
 - Both entry points log every request (who, what, when, result).
