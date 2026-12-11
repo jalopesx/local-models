@@ -198,6 +198,54 @@ describe("chat", () => {
         await waitFor(() => expect(calls.some((call) => call.path === "/api/conversations/8/messages")).toBe(true));
     });
 
+    it("clears an active turn when navigating to a new conversation", async () => {
+        let finishTurn;
+        const activeTurn = new Promise((resolve) => {
+            finishTurn = () => resolve(sse([["token", { text: "Stale answer" }], ["done", { waiting: false }]]));
+        });
+        const calls = mockFetch({
+            ...baseRoutes(),
+            "GET /api/conversations/7": DETAIL,
+            "POST /api/conversations/7/messages": () => activeTurn,
+        });
+        renderApp("/chat/7");
+        await userEvent.type(await screen.findByLabelText("Message"), "Question for the old conversation{Enter}");
+        await waitFor(() => expect(calls.some((call) => call.path === "/api/conversations/7/messages")).toBe(true));
+        expect(document.querySelector(".messages")).toHaveAttribute("aria-busy", "true");
+
+        await userEvent.click(screen.getByRole("button", { name: "+ New conversation" }));
+        expect(await screen.findByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+        expect(screen.queryByText("Question for the old conversation")).toBeNull();
+        expect(document.querySelector(".messages")).toBeNull();
+        await userEvent.type(screen.getByLabelText("Message"), "New question");
+        expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+
+        await act(async () => finishTurn());
+        expect(screen.queryByText("Stale answer")).toBeNull();
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+    });
+
+    it("clears a pending confirmation when navigating to a new conversation", async () => {
+        const expiresAt = new Date(Date.now() + 10 * 60000).toISOString();
+        mockFetch({
+            ...baseRoutes(),
+            "GET /api/conversations/7": {
+                ...DETAIL,
+                pendingConfirmation: { id: "pending-1", tool: "write_file", arguments: { filename: "tools/old.py", content: "print(1)\n" }, expiresAt },
+            },
+        });
+        renderApp("/chat/7");
+        expect(await screen.findByText("Waiting for your confirmation")).toBeInTheDocument();
+        expect(screen.getByLabelText("Message")).toBeDisabled();
+
+        await userEvent.click(screen.getByRole("button", { name: "+ New conversation" }));
+        expect(await screen.findByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+        expect(screen.queryByText("Waiting for your confirmation")).toBeNull();
+        expect(screen.queryByRole("region", { name: "The assistant wants to write a file" })).toBeNull();
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+    });
+
     it("an administrator reads another user's conversation without writing in it", async () => {
         mockFetch({ ...baseRoutes(ADMIN), "GET /api/conversations/7": { ...DETAIL, readOnly: true } });
         renderApp("/admin/conversations/7");

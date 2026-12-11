@@ -130,7 +130,7 @@ export function ChatPage({ conversationId, adminView = false }) {
     }, [loadList]);
 
     useEffect(() => {
-        const justCreated = skipLoad.current === conversationId;
+        const justCreated = skipLoad.current !== null && skipLoad.current === conversationId;
         const continuingTurn = activeTurn.current && activeTurn.current.conversationId === conversationId;
         if (activeTurn.current && !continuingTurn) {
             activeTurn.current = null;
