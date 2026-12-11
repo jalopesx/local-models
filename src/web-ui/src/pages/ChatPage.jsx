@@ -95,6 +95,9 @@ export function ChatPage({ conversationId, adminView = false }) {
     const composerRef = useRef(null);
     const messagesRef = useRef(null);
     const skipLoad = useRef(null);
+    const currentConversationId = useRef(conversationId);
+    const activeTurn = useRef(null);
+    currentConversationId.current = conversationId;
     const settings = me.settings || {};
 
     const loadList = useCallback(() => {
@@ -111,9 +114,11 @@ export function ChatPage({ conversationId, adminView = false }) {
 
     const loadDetail = useCallback(async (id) => {
         const body = await api("/api/conversations/" + id);
-        setDetail(body);
-        setPending(body.pendingConfirmation || null);
-        setLoadError(null);
+        if (currentConversationId.current === id) {
+            setDetail(body);
+            setPending(body.pendingConfirmation || null);
+            setLoadError(null);
+        }
         return body;
     }, []);
 
@@ -125,21 +130,34 @@ export function ChatPage({ conversationId, adminView = false }) {
     }, [loadList]);
 
     useEffect(() => {
-        setBanner(null);
+        const justCreated = skipLoad.current === conversationId;
+        const continuingTurn = activeTurn.current && activeTurn.current.conversationId === conversationId;
+        if (activeTurn.current && !continuingTurn) {
+            activeTurn.current = null;
+        }
+        if (!continuingTurn && !justCreated) {
+            setLive(null);
+            setBusy(false);
+            setBanner(null);
+            setPending(null);
+        }
+        setLoadError(null);
         setSelection({ messageId: null, source: null });
         if (conversationId === null) {
             setDetail(null);
-            setPending(null);
-            setLoadError(null);
             return;
         }
-        if (skipLoad.current === conversationId) {
+        if (justCreated) {
             // Just created by this page for the message being sent: nothing to load yet.
             skipLoad.current = null;
             return;
         }
         setDetail(null);
-        loadDetail(conversationId).catch((e) => setLoadError(e instanceof ApiError && e.status === 404 ? "This conversation does not exist or was deleted." : e.message));
+        loadDetail(conversationId).catch((e) => {
+            if (currentConversationId.current === conversationId) {
+                setLoadError(e instanceof ApiError && e.status === 404 ? "This conversation does not exist or was deleted." : e.message);
+            }
+        });
     }, [conversationId, loadDetail]);
 
     const conversation = detail ? detail.conversation : null;
@@ -180,19 +198,30 @@ export function ChatPage({ conversationId, adminView = false }) {
 
     /** Runs one streamed request (a message or a confirmation answer) and reloads the conversation afterwards. */
     const runTurn = async (id, path, body, userText) => {
+        const turn = { conversationId: id };
+        activeTurn.current = turn;
+        const isActive = () => activeTurn.current === turn && currentConversationId.current === id;
         setBusy(true);
         setBanner(null);
         setLive({ userText, tools: [], text: "", failed: null });
         let failed = null;
         try {
             await stream(path, body, (name, data) => {
+                if (!isActive()) {
+                    return;
+                }
                 if (name === "error") {
                     failed = data;
                 }
                 onEvent(name, data);
             });
         } catch (e) {
-            failed = { code: e instanceof ApiError ? "http_" + e.status : "network", message: e.message };
+            if (isActive()) {
+                failed = { code: e instanceof ApiError ? "http_" + e.status : "network", message: e.message };
+            }
+        }
+        if (!isActive()) {
+            return;
         }
         if (failed) {
             setBanner({ message: failed.message || "The answer could not be completed.", retry: userText && NETWORK_ERRORS[failed.code] ? userText : null, unavailable: Boolean(NETWORK_ERRORS[failed.code]) });
@@ -204,8 +233,14 @@ export function ChatPage({ conversationId, adminView = false }) {
         try {
             await loadDetail(id);
         } catch (e) {
-            setLoadError(e.message);
+            if (isActive()) {
+                setLoadError(e.message);
+            }
         }
+        if (!isActive()) {
+            return;
+        }
+        activeTurn.current = null;
         setLive(null);
         setBusy(false);
         loadList();
@@ -218,12 +253,17 @@ export function ChatPage({ conversationId, adminView = false }) {
         setDraft("");
         let id = conversationId;
         if (id === null) {
+            const startingConversationId = currentConversationId.current;
             try {
                 const created = await api("/api/conversations", { method: "POST", body: { title: text } });
+                if (currentConversationId.current !== startingConversationId) {
+                    return;
+                }
                 id = created.id;
                 skipLoad.current = id;
-                setDetail({ conversation: created, messages: [], sources: [], readOnly: false });
+                currentConversationId.current = id;
                 navigate("/chat/" + id);
+                setDetail({ conversation: created, messages: [], sources: [], readOnly: false });
             } catch (e) {
                 setDraft(text);
                 setBanner({ message: e.message });
@@ -243,13 +283,18 @@ export function ChatPage({ conversationId, adminView = false }) {
     };
 
     const remove = async () => {
+        const id = conversation.id;
         setConfirmDelete(false);
         try {
-            await api("/api/conversations/" + conversation.id, { method: "DELETE" });
+            await api("/api/conversations/" + id, { method: "DELETE" });
             loadList();
-            navigate("/chat");
+            if (currentConversationId.current === id) {
+                navigate("/chat");
+            }
         } catch (e) {
-            setBanner({ message: e.message });
+            if (currentConversationId.current === id) {
+                setBanner({ message: e.message });
+            }
         }
     };
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App.jsx";
 import { Router } from "../lib/router.js";
@@ -167,6 +167,35 @@ describe("chat", () => {
         const banner = await screen.findByRole("alert");
         expect(banner).toHaveTextContent("The assistant is not available right now.");
         expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    });
+
+    it("ignores a streamed turn that finishes after navigation to another conversation", async () => {
+        const other = { ...CONVERSATION, id: 8, title: "Quality checklist" };
+        let finishFirstTurn;
+        const firstTurn = new Promise((resolve) => {
+            finishFirstTurn = () => resolve(sse([["token", { text: "Stale answer from conversation A" }], ["done", { waiting: false }]]));
+        });
+        const calls = mockFetch({
+            ...baseRoutes(),
+            "GET /api/conversations": [CONVERSATION, other],
+            "GET /api/conversations/7": DETAIL,
+            "POST /api/conversations/7/messages": () => firstTurn,
+            "GET /api/conversations/8": { conversation: other, readOnly: false, messages: [], sources: [] },
+            "POST /api/conversations/8/messages": sse([["done", { waiting: false }]]),
+        });
+        renderApp("/chat/7");
+        await userEvent.type(await screen.findByLabelText("Message"), "Question for A{Enter}");
+        await waitFor(() => expect(calls.some((call) => call.path === "/api/conversations/7/messages")).toBe(true));
+
+        await userEvent.click(await screen.findByRole("link", { name: /Quality checklist/ }));
+        expect(await screen.findByRole("heading", { name: "Quality checklist" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+        await act(async () => finishFirstTurn());
+
+        expect(screen.getByRole("heading", { name: "Quality checklist" })).toBeInTheDocument();
+        expect(screen.queryByText("Stale answer from conversation A")).toBeNull();
+        await userEvent.type(screen.getByLabelText("Message"), "Question for B{Enter}");
+        await waitFor(() => expect(calls.some((call) => call.path === "/api/conversations/8/messages")).toBe(true));
     });
 
     it("an administrator reads another user's conversation without writing in it", async () => {
