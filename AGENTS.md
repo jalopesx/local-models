@@ -30,6 +30,7 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Code Standards & Coding Style & Naming Conventions
 
 ### C# Coding Standards
+
 - Class and Method names should always be in Pascal Case
 - Method argument and Local variables should always be in Camel Case  
 - Avoid the use of underscore while naming identifiers  
@@ -43,12 +44,17 @@ This repository stores a closed architecture of a LLM running local without expo
 - Constants should always be declared in UPPER_CASE.  
 
 ### JAVA Coding Standards
+
 - Java standard conventions: classes `CamelCase`, methods `camelCase`, fields `_camelCase`, constants `UPPER_SNAKE`. Indent with 4 spaces, UTF‑8, LF endings.
 - get and set members use standard conventions. a private/protected field named `_name` will have a getter named `getName` and a setter `setName` 
 - Java standard conventions exceptions: serialVersionUID and other specific fields names that are pre-defined by default / best practicies
-- All coding should be in `English`, Messages to the logs also in `English`, front end language should be in `Portuguese`
+- All coding should be in `English`, Messages to the logs also in `English`, front end language should be in `English`
 - html and javascript snippets should be kept when possible outside the java code and stored on `src\main\resources`
 
+## Front End Code Generation
+
+- Before creating new screens from scratch or making significant changes to existing ones, ask the user whether prototypes or usability options should be developed. If so, propose 3 distinct solutions before implementing them.
+  
 
 ## Build & Filesystem Safety
 
@@ -111,15 +117,36 @@ This repository stores a closed architecture of a LLM running local without expo
 - Embeddings are generated locally, inside the cluster. No document content, chunk or query is sent to an external service.
 - Database data is kept on a persistent volume, so it survives pod restarts and redeployments.
 - Each stored chunk keeps a reference to its source document, so that a document can be fully removed and answers can cite their sources.
+- Knowledge is organised by **themes**. Each document belongs to a theme, and knowledge searches can be restricted to one or more themes.
+- Embedding model: **`bge-m3`** (multilingual, 1024 dimensions), served inside the cluster by an `embedding-server`.
+- Supported document formats: PDF, DOCX, TXT, MD and HTML.
+- Scanned PDFs (pages without a text layer) are processed with OCR, running locally.
+- The maximum upload size is configurable. Default: **20 MB**.
+
+## Users & Profiles
+
+- Users must authenticate to use the `web-server`.
+- Two profiles:
+    - `user`: chats with the LLM, using the knowledge base.
+    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal) and users.
+- Only the `administrator` can add, change or remove documents, themes or any other context of the knowledge base. This is enforced on the server side (`web-server` and `mcp-server`), not only hidden on the front end.
+
+## Conversation History
+
+- Conversations (questions, answers and the sources used) are stored in PostgreSQL.
+- A housekeeping procedure deletes all conversations older than a configurable number of days. Default: **30 days**.
+- The housekeeping procedure runs automatically on a schedule and logs how many conversations it deleted.
 
 ## Web Server Requirements
 
 - Server name: `web-server`. It is the only component the end user interacts with.
+- Technology: front end in **React** (HTML / JavaScript), back end in **Java**.
 - The user can:
     - Chat with the LLM.
-    - Upload knowledge documents to the vector database.
-    - List and remove knowledge documents from the vector database.
-- The `web-server` never accesses the `vector-db-server` directly: knowledge operations are requested to the `mcp-server`.
+    - Upload knowledge documents to the vector database (`administrator` only).
+    - List and remove knowledge documents from the vector database (removal: `administrator` only).
+- The `web-server` never accesses the `vector-db-server` directly: **all** knowledge operations are requested to the `mcp-server`.
+- The `web-server` orchestrates the chat: it calls the `llm-server`, executes the returned tool calls on the `mcp-server`, and sends their results back to the `llm-server`.
 - Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
 - All styles must be exposed, consistent and reusable on CSS files.
 - Front End language is english: `en-GB`
@@ -136,9 +163,11 @@ This repository stores a closed architecture of a LLM running local without expo
 - 1 LLM Server - The LLM. Currently: Qwen3-14B-AWQ 
 - 1 Web Server (`web-server`) - a Simple Web Server, used by the end user to interact with the LLM and to manage the knowledge base
 - 1 Vector Database Server (`vector-db-server`) - PostgreSQL + pgvector, internal to the cluster
+- 1 Embedding Server (`embedding-server`) - serves the `bge-m3` embedding model, internal to the cluster
 - Communication flow:
     - `web-server` → `llm-server` (chat)
     - `web-server` → `mcp-server` (execution of the tool calls returned by the LLM, knowledge upload / removal)
     - `mcp-server` → `vector-db-server` (the only path to the knowledge base)
+    - `mcp-server` → `embedding-server` (embeddings of documents and of search queries)
 
 
