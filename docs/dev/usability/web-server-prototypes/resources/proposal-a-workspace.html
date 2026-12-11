@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <title>Proposal A — Classic workspace</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="prototypes.css">
+    <link rel="stylesheet" href="proposal-a.css">
+</head>
+<body>
+<main class="proto-page">
+
+    <header class="proto-intro">
+        <div class="proto-kicker">WEB-SERVER PROTOTYPE · PROPOSAL A</div>
+        <h1>Classic workspace</h1>
+        <p>A familiar three-column layout: a navigation rail on the left, a list column (conversations, themes) and the working area. Every function is one click away from the rail, and the chat behaves like the chat tools users already know.</p>
+        <ul>
+            <li><strong>Strengths:</strong> low learning curve; fast switching between chat and administration; conversation history always visible.</li>
+            <li><strong>Trade-offs:</strong> three columns leave less room for the answer; sources and tool activity are shown inside the message flow, which can get long.</li>
+        </ul>
+    </header>
+
+    <!-- Screen 1: chat -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">A1</span>
+            <h2>Chat with knowledge sources and a web page</h2>
+            <p>Profile: user</p>
+        </div>
+        <div class="proto-frame">
+            <div class="a-app">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">JC</span>
+                        <div>João Costa<br><span class="badge badge-role">user</span></div>
+                    </div>
+                </nav>
+
+                <aside class="a-list" aria-label="Conversations">
+                    <h3>Conversations</h3>
+                    <span class="btn btn-primary">+ New conversation</span>
+                    <div class="a-list-group">Today</div>
+                    <div class="a-list-item a-list-item-active">Remote work allowance<br><span class="muted">10:42 · 6 messages</span></div>
+                    <div class="a-list-item">Calibration procedure QP-07<br><span class="muted">09:15 · 4 messages</span></div>
+                    <div class="a-list-group">Previous 7 days</div>
+                    <div class="a-list-item">Summary of supplier audit<br><span class="muted">Tue · 12 messages</span></div>
+                    <div class="a-list-item">Training plan for new hires<br><span class="muted">Mon · 3 messages</span></div>
+                    <div class="a-list-group">Older</div>
+                    <div class="a-list-item">GDPR retention rules<br><span class="muted">28 Nov · 8 messages</span></div>
+                    <p class="small muted" style="margin-top:auto">Conversations are deleted after 30 days.</p>
+                </aside>
+
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>Remote work allowance</h2>
+                        <span class="small muted">Qwen3-14B · knowledge base</span>
+                    </div>
+                    <div class="a-messages">
+                        <div class="a-msg a-msg-user">
+                            <span class="avatar">JC</span>
+                            <div class="a-bubble">Using only the Human Resources theme, how much is the monthly remote work allowance? Also compare it with https://www.example.gov/telework-guidance</div>
+                        </div>
+                        <div class="a-msg">
+                            <img class="a-assistant-mark" src="logo-brainplaysolutions-image.png" alt="">
+                            <div>
+                                <div class="a-tool-line">✓ Searched knowledge base · theme <span class="mono">Human Resources</span> · 4 passages</div>
+                                <div class="a-tool-line">✓ Read web page <span class="mono">www.example.gov/telework-guidance</span></div>
+                                <div class="a-bubble" style="background:var(--bps-ivory)">
+                                    <p>The monthly remote work allowance is <strong>€35</strong>, paid with the salary for employees working remotely at least 8 days per month <span class="citation">1</span>.</p>
+                                    <p>Compared with the public guidance:</p>
+                                    <ul>
+                                        <li>The guidance recommends covering energy and internet costs, without a fixed amount <span class="citation">3</span>.</li>
+                                        <li>The internal policy also covers a one-off equipment budget of €150 <span class="citation">2</span>.</li>
+                                    </ul>
+                                    <div class="a-sources">
+                                        <span class="a-source"><span class="citation">1</span>HR Policy 2026.pdf · p. 12</span>
+                                        <span class="a-source"><span class="citation">2</span>Remote Work Rules.docx · §4</span>
+                                        <span class="a-source"><span class="citation">3</span>example.gov · Telework guidance ↗</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="a-composer">
+                        <div class="a-composer-box">
+                            <span class="input-placeholder">Ask a question, or paste web page addresses to read…</span>
+                            <span class="btn btn-primary">Send</span>
+                        </div>
+                        <div class="a-composer-hint">Answers can use the knowledge base and the web pages whose addresses you write in the message.</div>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p class="proto-note">Tool activity is shown as short lines above the answer. Numbered citations link to the source list under the answer; web sources are marked with ↗.</p>
+    </section>
+
+    <!-- Screen 2: write_file confirmation -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">A2</span>
+            <h2>Confirmation before writing a file</h2>
+            <p>Profile: user · tool <span class="mono">write_file</span></p>
+        </div>
+        <div class="proto-frame">
+            <div class="a-app">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">JC</span>
+                        <div>João Costa<br><span class="badge badge-role">user</span></div>
+                    </div>
+                </nav>
+                <aside class="a-list" aria-label="Conversations">
+                    <h3>Conversations</h3>
+                    <span class="btn btn-primary">+ New conversation</span>
+                    <div class="a-list-group">Today</div>
+                    <div class="a-list-item a-list-item-active">CSV export script<br><span class="muted">11:05 · 2 messages</span></div>
+                    <div class="a-list-item">Remote work allowance<br><span class="muted">10:42 · 6 messages</span></div>
+                </aside>
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>CSV export script</h2>
+                        <span class="badge badge-processing">Waiting for your confirmation</span>
+                    </div>
+                    <div class="a-messages">
+                        <div class="a-msg a-msg-user">
+                            <span class="avatar">JC</span>
+                            <div class="a-bubble">Write a Python script that exports the training records to CSV and save it as tools/export_training.py</div>
+                        </div>
+                        <div class="a-confirm-card" role="alertdialog" aria-labelledby="a2-title">
+                            <div class="a-confirm-head">
+                                <strong id="a2-title">The assistant wants to write a file</strong>
+                                <span class="mono">expires in 09:41</span>
+                            </div>
+                            <div class="a-confirm-body">
+                                <div class="small">File <span class="mono">tools/export_training.py</span> · new file · 14 lines · inside the code folder ✓</div>
+<div class="code-block">import csv
+import json
+
+def export_training(records_path, csv_path):
+    with open(records_path, encoding="utf-8") as source:
+        records = json.load(source)
+    with open(csv_path, "w", newline="", encoding="utf-8") as target:
+        writer = csv.DictWriter(target, fieldnames=["employee", "course", "date"])
+        writer.writeheader()
+        writer.writerows(records)
+
+if __name__ == "__main__":
+    export_training("training.json", "training.csv")</div>
+                            </div>
+                            <div class="a-confirm-actions">
+                                <span class="btn btn-secondary">Reject</span>
+                                <span class="btn btn-primary">Write file</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="a-composer">
+                        <div class="a-composer-box">
+                            <span class="input-placeholder">Answer the confirmation above to continue…</span>
+                            <span class="btn btn-secondary">Send</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p class="proto-note">The confirmation appears in the message flow, where the request was made. The full content is always shown; long files scroll inside the card. Rejecting tells the assistant the user refused.</p>
+    </section>
+
+    <!-- Screen 3: knowledge base -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">A3</span>
+            <h2>Knowledge base: themes and documents</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="a-app">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-section">ADMINISTRATION</div>
+                    <div class="a-nav-item"><span class="a-icon">☰</span>Conversations</div>
+                    <div class="a-nav-item"><span class="a-icon">⟲</span>Backups</div>
+                    <div class="a-nav-item"><span class="a-icon">☺</span>Users ↗</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">AS</span>
+                        <div>Ana Silva<br><span class="badge badge-role">administrator</span></div>
+                    </div>
+                </nav>
+                <aside class="a-list" aria-label="Themes">
+                    <h3>Themes</h3>
+                    <span class="btn btn-secondary">+ New theme</span>
+                    <div class="a-list-item">All themes<br><span class="muted">63 documents</span></div>
+                    <div class="a-list-item a-list-item-active">Human Resources<br><span class="muted">18 documents</span></div>
+                    <div class="a-list-item">Quality Procedures<br><span class="muted">27 documents</span></div>
+                    <div class="a-list-item">Product Manuals<br><span class="muted">11 documents</span></div>
+                    <div class="a-list-item">Sports Science<br><span class="muted">7 documents</span></div>
+                </aside>
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>Human Resources</h2>
+                        <div class="a-toolbar">
+                            <span class="btn btn-ghost">Edit theme</span>
+                            <span class="btn btn-primary">Upload documents</span>
+                        </div>
+                    </div>
+                    <div class="a-page">
+                        <div class="drop-zone">
+                            <strong>Drop files here</strong> or browse<br>
+                            <span class="small muted">PDF, DOCX, TXT, MD, HTML · up to 20 MB each · scanned PDFs are read with OCR (Portuguese, English)</span>
+                        </div>
+                        <div class="a-toolbar">
+                            <div class="input"><span class="input-placeholder">Search documents…</span></div>
+                            <span class="chip chip-active">All statuses</span>
+                            <span class="chip">Ready</span>
+                            <span class="chip">Processing</span>
+                            <span class="chip">Error</span>
+                        </div>
+                        <table class="table">
+                            <thead>
+                            <tr><th>Document</th><th>Status</th><th>Size</th><th>Uploaded</th><th>By</th><th></th></tr>
+                            </thead>
+                            <tbody>
+                            <tr><td>Onboarding Handbook (scanned).pdf</td><td><span class="badge badge-processing">Processing · OCR page 14 of 40</span></td><td>18.2 MB</td><td>Today 11:20</td><td>ana.silva</td><td><span class="btn btn-ghost">⋯</span></td></tr>
+                            <tr><td>HR Policy 2026.pdf</td><td><span class="badge badge-ready">Ready</span></td><td>2.4 MB</td><td>3 Dec</td><td>ana.silva</td><td><span class="btn btn-ghost">⋯</span></td></tr>
+                            <tr><td>Remote Work Rules.docx</td><td><span class="badge badge-ready">Ready</span></td><td>310 KB</td><td>3 Dec</td><td>ana.silva</td><td><span class="btn btn-ghost">⋯</span></td></tr>
+                            <tr><td>Holiday calendar.html</td><td><span class="badge badge-error">Error · no readable text</span></td><td>45 KB</td><td>2 Dec</td><td>rui.mendes</td><td><span class="btn btn-ghost">⋯</span></td></tr>
+                            <tr><td>Expenses FAQ.md</td><td><span class="badge badge-ready">Ready</span></td><td>12 KB</td><td>28 Nov</td><td>rui.mendes</td><td><span class="btn btn-ghost">⋯</span></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p class="proto-note">A <strong>user</strong> sees the same screen read-only (no upload, no theme or document actions). "Users ↗" opens the Keycloak administration console in a new tab.</p>
+    </section>
+
+    <!-- Screen 4: backups -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">A4</span>
+            <h2>Backups, with the restore confirmation open</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="a-app a-no-list">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-section">ADMINISTRATION</div>
+                    <div class="a-nav-item"><span class="a-icon">☰</span>Conversations</div>
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">⟲</span>Backups</div>
+                    <div class="a-nav-item"><span class="a-icon">☺</span>Users ↗</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">AS</span>
+                        <div>Ana Silva<br><span class="badge badge-role">administrator</span></div>
+                    </div>
+                </nav>
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>Backups</h2>
+                        <span class="btn btn-primary">Create backup</span>
+                    </div>
+                    <div class="a-page">
+                        <p class="muted small">Backups contain the knowledge base, conversations and user accounts. Store downloaded files safely.</p>
+                        <table class="table">
+                            <thead><tr><th>Created</th><th>Type</th><th>Status</th><th>Size</th><th>By</th><th></th></tr></thead>
+                            <tbody>
+                            <tr><td>11 Dec 2026 09:00</td><td>Manual</td><td><span class="badge badge-ready">Completed</span></td><td>412 MB</td><td>ana.silva</td><td><span class="btn btn-ghost">Download</span> <span class="btn btn-danger-outline">Restore…</span></td></tr>
+                            <tr><td>4 Dec 2026 18:30</td><td>Safety</td><td><span class="badge badge-ready">Completed</span></td><td>398 MB</td><td>ana.silva</td><td><span class="btn btn-ghost">Download</span> <span class="btn btn-danger-outline">Restore…</span></td></tr>
+                            <tr><td>4 Dec 2026 18:25</td><td>Manual</td><td><span class="badge badge-error">Failed · disk full</span></td><td>—</td><td>ana.silva</td><td></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+            <div class="overlay">
+                <div class="dialog" role="alertdialog" aria-labelledby="a4-title">
+                    <h3 id="a4-title">Restore backup of 11 Dec 2026 09:00?</h3>
+                    <div class="warning-box">All current data will be replaced: knowledge base, conversations, audit logs, users and passwords. The application will be unavailable while the restore runs.</div>
+                    <p class="small" style="margin-top:16px">A safety backup of the current state is created first.</p>
+                    <p class="small" style="margin-top:16px">Type <span class="mono">RESTORE</span> to confirm</p>
+                    <div class="input" style="margin-top:6px"><span class="input-placeholder">RESTORE</span></div>
+                    <div class="dialog-actions">
+                        <span class="btn btn-secondary">Cancel</span>
+                        <span class="btn btn-primary">Restore</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+</main>
+</body>
+</html>

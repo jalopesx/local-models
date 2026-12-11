@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <title>Proposal C — Transparent context</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="prototypes.css">
+    <link rel="stylesheet" href="proposal-c.css">
+</head>
+<body>
+<main class="proto-page">
+
+    <header class="proto-intro">
+        <div class="proto-kicker">WEB-SERVER PROTOTYPE · PROPOSAL C</div>
+        <h1>Transparent context</h1>
+        <p>The chat sits next to a permanent <strong>context panel</strong> that shows what the model is using: the themes searched, the passages retrieved with their relevance, the web pages read, and any action waiting for the user. Administrators switch to a <strong>control room</strong> mode with an overview of the knowledge base, backups, housekeeping and audit activity.</p>
+        <ul>
+            <li><strong>Strengths:</strong> maximum transparency and trust (users see why the answer says what it says); pending actions are never lost in the message flow; administrators see the system state at a glance.</li>
+            <li><strong>Trade-offs:</strong> denser screen; needs a wide display (the panel collapses below 1200 px); more front-end work.</li>
+        </ul>
+    </header>
+
+    <!-- C1 -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">C1</span>
+            <h2>Chat with the context panel</h2>
+            <p>Profile: user</p>
+        </div>
+        <div class="proto-frame">
+            <div class="c-app">
+                <header class="c-topbar">
+                    <img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">
+                    <div class="c-convo-select">Remote work allowance <span class="muted">▾</span></div>
+                    <span class="btn btn-secondary">+ New</span>
+                    <div class="c-right"><span class="avatar">JC</span>João Costa <span class="badge badge-role">user</span></div>
+                </header>
+                <div class="c-body">
+                    <section class="c-chat">
+                        <div class="c-messages">
+                            <div class="c-turn-user">Using only the Human Resources theme, how much is the monthly remote work allowance? Also compare it with https://www.example.gov/telework-guidance</div>
+                            <div class="c-turn-assistant">
+                                <p>The monthly remote work allowance is <span class="c-mark"><strong>€35</strong>, paid with the salary for employees working remotely at least 8 days per month</span> <span class="citation">1</span>.</p>
+                                <p>The public guidance recommends covering energy and internet costs without a fixed amount <span class="citation">3</span>. The internal policy also includes a one-off equipment budget of €150 <span class="citation">2</span>.</p>
+                            </div>
+                        </div>
+                        <div class="c-composer">
+                            <div class="c-composer-box">
+                                <span class="input-placeholder">Ask a question, or paste web page addresses to read…</span>
+                                <div class="c-composer-row">
+                                    <span class="small muted">Tip: name the themes to use, e.g. "only Quality Procedures"</span>
+                                    <span class="btn btn-primary">Send</span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                    <aside class="c-panel" aria-label="Context used by the assistant">
+                        <div>
+                            <h3>THEMES SEARCHED</h3>
+                            <div class="c-chips">
+                                <span class="chip chip-active">Human Resources</span>
+                                <span class="chip" style="text-decoration:line-through;color:var(--bps-muted)">Quality Procedures</span>
+                                <span class="chip" style="text-decoration:line-through;color:var(--bps-muted)">Product Manuals</span>
+                            </div>
+                            <p class="small muted" style="margin-top:6px">Restricted by your request.</p>
+                        </div>
+                        <div>
+                            <h3>PASSAGES USED</h3>
+                            <div class="c-passage">
+                                <div class="c-passage-head"><span><span class="citation">1</span> HR Policy 2026.pdf · p. 12</span><span class="c-score">0.86</span></div>
+                                "…a monthly allowance of €35 is paid to employees who work remotely for at least 8 days in the month…"
+                            </div>
+                            <div class="c-passage">
+                                <div class="c-passage-head"><span><span class="citation">2</span> Remote Work Rules.docx · §4</span><span class="c-score">0.79</span></div>
+                                "…a one-off budget of €150 for home office equipment, on presentation of receipts…"
+                            </div>
+                        </div>
+                        <div>
+                            <h3>WEB PAGES READ</h3>
+                            <div class="c-passage">
+                                <div class="c-passage-head"><span><span class="citation">3</span> Telework guidance</span><span class="c-score">1 500 tokens</span></div>
+                                <span class="mono">www.example.gov/telework-guidance ↗</span>
+                            </div>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </div>
+        <p class="proto-note">Selecting a citation in the answer highlights the matching passage in the panel. Themes not used are shown struck through (and named), so the restriction is visible without relying on colour.</p>
+    </section>
+
+    <!-- C2 -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">C2</span>
+            <h2>Pending action in the context panel</h2>
+            <p>Profile: user · tool <span class="mono">write_file</span></p>
+        </div>
+        <div class="proto-frame">
+            <div class="c-app">
+                <header class="c-topbar">
+                    <img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">
+                    <div class="c-convo-select">CSV export script <span class="muted">▾</span></div>
+                    <span class="btn btn-secondary">+ New</span>
+                    <div class="c-right"><span class="avatar">JC</span>João Costa <span class="badge badge-role">user</span></div>
+                </header>
+                <div class="c-body">
+                    <section class="c-chat">
+                        <div class="c-messages">
+                            <div class="c-turn-user">Write a Python script that exports the training records to CSV and save it as tools/export_training.py</div>
+                            <div class="c-turn-assistant">
+                                <p>I prepared the script. It reads <span class="mono">training.json</span> and writes one row per training record.</p>
+                            </div>
+                            <span class="c-pointer">→ Waiting for your decision in the panel: write <span class="mono">tools/export_training.py</span></span>
+                        </div>
+                        <div class="c-composer">
+                            <div class="c-composer-box">
+                                <span class="input-placeholder">Decide on the pending action to continue…</span>
+                                <div class="c-composer-row"><span></span><span class="btn btn-secondary">Send</span></div>
+                            </div>
+                        </div>
+                    </section>
+                    <aside class="c-panel" aria-label="Context used by the assistant">
+                        <div class="c-pending" role="alertdialog" aria-labelledby="c2-title">
+                            <h3 id="c2-title" style="color:var(--bps-red-dark);margin:0">PENDING ACTION · EXPIRES IN 09:41</h3>
+                            <strong>Write file</strong>
+                            <span class="small"><span class="mono">tools/export_training.py</span><br>new file · 14 lines · inside the code folder ✓</span>
+<div class="code-block">import csv
+import json
+
+def export_training(records_path, csv_path):
+    with open(records_path, encoding="utf-8") as source:
+        records = json.load(source)
+    with open(csv_path, "w", newline="",
+              encoding="utf-8") as target:
+        writer = csv.DictWriter(
+            target,
+            fieldnames=["employee", "course", "date"])
+        writer.writeheader()
+        writer.writerows(records)</div>
+                            <div class="c-pending-actions">
+                                <span class="btn btn-secondary">Reject</span>
+                                <span class="btn btn-primary">Write file</span>
+                            </div>
+                        </div>
+                        <div>
+                            <h3>THEMES SEARCHED</h3>
+                            <p class="small muted">None in this conversation.</p>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- C3 -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">C3</span>
+            <h2>Control room (administration overview)</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="c-app">
+                <header class="c-topbar">
+                    <img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">
+                    <div class="c-mode"><span>Chat</span><span class="c-mode-active">Control room</span></div>
+                    <span class="small">Overview · Knowledge base · Conversations · Backups · Users ↗</span>
+                    <div class="c-right"><span class="avatar">AS</span>Ana Silva <span class="badge badge-role">administrator</span></div>
+                </header>
+                <div class="c-control">
+                    <div class="c-block">
+                        <div class="c-block-head"><h2>Knowledge base</h2><span class="btn btn-primary">Upload documents</span></div>
+                        <div class="c-figure-row">
+                            <div><div class="c-figure">63</div><div class="small muted">documents in 4 themes</div></div>
+                            <div><div class="c-figure">1</div><div class="small muted">processing</div></div>
+                            <div><div class="c-figure" style="color:var(--bps-red-dark)">1</div><div class="small muted">with errors</div></div>
+                        </div>
+                        <div style="margin-top:16px">
+                            <div class="c-queue-item"><span>Onboarding Handbook (scanned).pdf</span><span class="badge badge-processing">OCR 14/40</span></div>
+                            <div class="c-queue-item"><span>Holiday calendar.html</span><span class="badge badge-error">Error · no readable text</span></div>
+                        </div>
+                    </div>
+                    <div class="c-block">
+                        <div class="c-block-head"><h2>Backups</h2><span class="btn btn-secondary">Create backup</span></div>
+                        <p>Last backup <strong>11 Dec 2026 09:00</strong> · 412 MB · <span class="badge badge-ready">Completed</span></p>
+                        <p class="small muted" style="margin-top:8px">3 backups stored · <span class="btn btn-ghost">Download</span> <span class="btn btn-danger-outline">Restore…</span></p>
+                        <hr class="signal-line" style="margin:20px 0">
+                        <h2 style="font-size:20px;margin-bottom:8px">Housekeeping</h2>
+                        <p class="small">Last run today 03:00 · 42 conversations and 1 380 audit records older than 30 days deleted.</p>
+                    </div>
+                    <div class="c-block c-control-wide">
+                        <div class="c-block-head"><h2>Recent activity</h2><span class="btn btn-ghost">Open audit log →</span></div>
+                        <div class="c-audit">
+                            11:31:02 · joao.costa · <span class="c-audit-action">WRITE_FILE_APPROVED</span> · tools/export_training.py<br>
+                            11:20:40 · ana.silva · <span class="c-audit-action">DOCUMENT_UPLOADED</span> · Onboarding Handbook (scanned).pdf → Human Resources<br>
+                            10:42:17 · joao.costa · <span class="c-audit-action">READ_URL</span> · www.example.gov/telework-guidance<br>
+                            10:42:15 · joao.costa · <span class="c-audit-action">SEARCH_KNOWLEDGE</span> · themes=[Human Resources] · 4 passages<br>
+                            09:00:00 · ana.silva · <span class="c-audit-action">BACKUP_CREATED</span> · 412 MB
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- C4 -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">C4</span>
+            <h2>Conversations of all users</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="c-app">
+                <header class="c-topbar">
+                    <img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">
+                    <div class="c-mode"><span>Chat</span><span class="c-mode-active">Control room</span></div>
+                    <span class="small">Overview · Knowledge base · <strong>Conversations</strong> · Backups · Users ↗</span>
+                    <div class="c-right"><span class="avatar">AS</span>Ana Silva <span class="badge badge-role">administrator</span></div>
+                </header>
+                <div style="padding:32px">
+                    <div class="c-filters">
+                        <div class="input"><span class="input-placeholder">Search text…</span></div>
+                        <span class="chip chip-active">All users ▾</span>
+                        <span class="chip">Last 30 days ▾</span>
+                        <span class="chip">Used web pages</span>
+                        <span class="chip">Wrote files</span>
+                    </div>
+                    <table class="table">
+                        <thead><tr><th>Conversation</th><th>User</th><th>Messages</th><th>Tools used</th><th>Last message</th><th>Deleted on</th></tr></thead>
+                        <tbody>
+                        <tr><td>CSV export script</td><td>joao.costa</td><td>4</td><td><span class="mono">write_file</span> ✓ approved</td><td>Today 11:31</td><td>10 Jan 2027</td></tr>
+                        <tr><td>Remote work allowance</td><td>joao.costa</td><td>6</td><td><span class="mono">search_knowledge</span>, <span class="mono">read_url</span></td><td>Today 10:42</td><td>10 Jan 2027</td></tr>
+                        <tr><td>Calibration procedure QP-07</td><td>rui.mendes</td><td>4</td><td><span class="mono">search_knowledge</span></td><td>Today 09:15</td><td>10 Jan 2027</td></tr>
+                        <tr><td>Supplier audit summary</td><td>marta.reis</td><td>12</td><td><span class="mono">search_knowledge</span>, <span class="mono">write_file</span> ✕ rejected</td><td>Tue 16:05</td><td>7 Jan 2027</td></tr>
+                        </tbody>
+                    </table>
+                    <p class="small muted" style="margin-top:12px">Read-only. Opening a conversation shows it with its context panel, exactly as the user saw it.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+</main>
+</body>
+</html>

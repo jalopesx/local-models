@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <title>Proposal B — Focused reading</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="prototypes.css">
+    <link rel="stylesheet" href="proposal-b.css">
+</head>
+<body>
+<main class="proto-page">
+
+    <header class="proto-intro">
+        <div class="proto-kicker">WEB-SERVER PROTOTYPE · PROPOSAL B</div>
+        <h1>Focused reading</h1>
+        <p>The answer is treated as a document: one centred reading column of 45 to 75 characters, large type and numbered footnotes for the sources, like a report. Navigation is a slim top bar; past conversations open in a drawer only when needed. Administration pages use broad sections instead of tables in columns.</p>
+        <ul>
+            <li><strong>Strengths:</strong> best readability for long answers; calm and premium, close to the BrainPlay document style; works well on small screens.</li>
+            <li><strong>Trade-offs:</strong> history is one click further away; less information visible at once for administrators.</li>
+        </ul>
+    </header>
+
+    <!-- B1: chat -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">B1</span>
+            <h2>Chat as a reading column, with footnote sources</h2>
+            <p>Profile: user</p>
+        </div>
+        <div class="proto-frame">
+            <div class="b-app">
+                <header class="b-topbar">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <nav class="b-tabs" aria-label="Main navigation">
+                        <span class="b-tab b-tab-active">Chat</span>
+                        <span class="b-tab">Knowledge base</span>
+                    </nav>
+                    <div class="b-user"><span class="avatar">JC</span>João Costa <span class="badge badge-role">user</span></div>
+                </header>
+                <div class="b-subbar">
+                    <span><span class="btn btn-ghost">☰ History</span> Remote work allowance</span>
+                    <span class="btn btn-secondary">+ New conversation</span>
+                </div>
+                <div class="b-column">
+                    <div>
+                        <div class="b-question">Using only the Human Resources theme, how much is the monthly remote work allowance? Also compare it with https://www.example.gov/telework-guidance</div>
+                        <div class="b-question-meta">João Costa · 10:42</div>
+                    </div>
+                    <div class="b-activity">searched Human Resources (4 passages) · read www.example.gov/telework-guidance</div>
+                    <div class="b-answer">
+                        <p>The monthly remote work allowance is <strong>€35</strong>, paid with the salary for employees working remotely at least 8 days per month.<sup>1</sup></p>
+                        <p>Compared with the public guidance, the internal policy is more specific:</p>
+                        <ol>
+                            <li>The guidance recommends covering energy and internet costs, without a fixed amount.<sup>3</sup></li>
+                            <li>The internal policy also includes a one-off equipment budget of €150.<sup>2</sup></li>
+                        </ol>
+                    </div>
+                    <div class="b-footnotes">
+                        Sources
+                        <ol>
+                            <li>HR Policy 2026.pdf, page 12 — Human Resources</li>
+                            <li>Remote Work Rules.docx, section 4 — Human Resources</li>
+                            <li>Telework guidance — www.example.gov ↗ (web page)</li>
+                        </ol>
+                    </div>
+                    <div class="b-composer">
+                        <div class="b-composer-box">
+                            <span class="input-placeholder">Ask a follow-up question, or paste web page addresses to read…</span>
+                            <span class="btn btn-primary">Send</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- B2: write_file confirmation as modal -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">B2</span>
+            <h2>Confirmation before writing a file (dialog)</h2>
+            <p>Profile: user · tool <span class="mono">write_file</span> · history drawer open</p>
+        </div>
+        <div class="proto-frame">
+            <div class="b-app">
+                <header class="b-topbar">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <nav class="b-tabs" aria-label="Main navigation">
+                        <span class="b-tab b-tab-active">Chat</span>
+                        <span class="b-tab">Knowledge base</span>
+                    </nav>
+                    <div class="b-user"><span class="avatar">JC</span>João Costa <span class="badge badge-role">user</span></div>
+                </header>
+                <div class="b-column">
+                    <div class="b-question">Update docs/notes/meeting-2026-12-11.md with the three decisions we agreed today.</div>
+                </div>
+            </div>
+            <aside class="b-drawer" aria-label="History">
+                <h3>History</h3>
+                <div class="b-drawer-item b-drawer-item-active">Meeting notes update<br><span class="muted small">Today 11:30</span></div>
+                <div class="b-drawer-item">Remote work allowance<br><span class="muted small">Today 10:42</span></div>
+                <div class="b-drawer-item">Calibration procedure QP-07<br><span class="muted small">Today 09:15</span></div>
+                <div class="b-drawer-item">Summary of supplier audit<br><span class="muted small">Tue</span></div>
+            </aside>
+            <div class="overlay">
+                <div class="dialog" role="alertdialog" aria-labelledby="b2-title" style="width:640px">
+                    <h3 id="b2-title">Allow the assistant to change a file?</h3>
+                    <p class="small">File <span class="mono">docs/notes/meeting-2026-12-11.md</span> · existing file · 3 lines added · inside the code folder ✓</p>
+<div class="code-block b-modal-code" style="margin-top:12px">  # Meeting 11 December 2026
+
+  ## Attendees
+  Ana Silva, João Costa, Rui Mendes
+
+<span class="b-diff-add">+ ## Decisions
++ 1. Move the supplier audit to January.
++ 2. Adopt the new calibration form from 1 January.</span></div>
+                    <p class="small muted" style="margin-top:12px">Changes are shown against the current file. This request expires in 9 minutes.</p>
+                    <div class="dialog-actions">
+                        <span class="btn btn-secondary">Don't allow</span>
+                        <span class="btn btn-primary">Allow and write</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <p class="proto-note">The dialog stops the conversation until the user decides. For an existing file, the change is shown as a difference (additions highlighted, also marked with "+" so colour is not the only signal).</p>
+    </section>
+
+    <!-- B3: knowledge base -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">B3</span>
+            <h2>Knowledge base as broad sections per theme</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="b-app">
+                <header class="b-topbar">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <nav class="b-tabs" aria-label="Main navigation">
+                        <span class="b-tab">Chat</span>
+                        <span class="b-tab b-tab-active">Knowledge base</span>
+                        <span class="b-tab">Conversations</span>
+                        <span class="b-tab">Backups</span>
+                        <span class="b-tab">Users ↗</span>
+                    </nav>
+                    <div class="b-user"><span class="avatar">AS</span>Ana Silva <span class="badge badge-role">administrator</span></div>
+                </header>
+                <div class="b-section">
+                    <div class="b-section-title">
+                        <div>
+                            <h2>Knowledge base</h2>
+                            <p class="muted">4 themes · 63 documents · 1 processing · 1 with errors</p>
+                        </div>
+                        <div style="display:flex;gap:8px">
+                            <span class="btn btn-secondary">+ New theme</span>
+                            <span class="btn btn-primary">Upload documents</span>
+                        </div>
+                    </div>
+                    <div class="b-theme-row">
+                        <div>
+                            <h3>Human Resources</h3>
+                            <p class="small muted">Policies, rules and handbooks for employees.</p>
+                            <p class="small" style="margin-top:8px">18 documents</p>
+                        </div>
+                        <div>
+                            <div class="b-doc-line"><span>Onboarding Handbook (scanned).pdf</span><span class="badge badge-processing">Processing · OCR 14/40</span><span class="muted">18.2 MB</span><span>⋯</span></div>
+                            <div class="b-doc-line"><span>HR Policy 2026.pdf</span><span class="badge badge-ready">Ready</span><span class="muted">2.4 MB</span><span>⋯</span></div>
+                            <div class="b-doc-line"><span>Holiday calendar.html</span><span class="badge badge-error">Error · no readable text</span><span class="muted">45 KB</span><span>⋯</span></div>
+                            <p class="small" style="margin-top:8px"><span class="btn btn-ghost">Show all 18 documents →</span></p>
+                        </div>
+                    </div>
+                    <div class="b-theme-row">
+                        <div>
+                            <h3>Quality Procedures</h3>
+                            <p class="small muted">ISO procedures, forms and work instructions.</p>
+                            <p class="small" style="margin-top:8px">27 documents</p>
+                        </div>
+                        <div>
+                            <div class="b-doc-line"><span>QP-07 Calibration.pdf</span><span class="badge badge-ready">Ready</span><span class="muted">1.1 MB</span><span>⋯</span></div>
+                            <div class="b-doc-line"><span>QP-12 Supplier audits.docx</span><span class="badge badge-ready">Ready</span><span class="muted">640 KB</span><span>⋯</span></div>
+                            <p class="small" style="margin-top:8px"><span class="btn btn-ghost">Show all 27 documents →</span></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- B4: maintenance during restore -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">B4</span>
+            <h2>Restore in progress (maintenance mode)</h2>
+            <p>Profile: administrator · what every user sees while a restore runs</p>
+        </div>
+        <div class="proto-frame">
+            <div class="b-app">
+                <header class="b-topbar">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                </header>
+                <div class="b-maintenance">
+                    <h2>Restoring data</h2>
+                    <p class="muted" style="max-width:60ch">The application is unavailable while a backup is restored. This page updates by itself; you do not need to sign in again unless your account changed.</p>
+                    <div class="b-progress" role="progressbar" aria-valuenow="55" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+                    <ol class="b-steps">
+                        <li>✓ Safety backup created (11 Dec 2026 14:02)</li>
+                        <li>✓ Knowledge base restored</li>
+                        <li>◌ Restoring conversations and audit logs…</li>
+                        <li class="muted">○ Restoring user accounts</li>
+                        <li class="muted">○ Restarting services</li>
+                    </ol>
+                    <hr class="signal-line" style="width:420px">
+                    <p class="small muted">Started by ana.silva · backup of 11 Dec 2026 09:00</p>
+                </div>
+            </div>
+        </div>
+        <p class="proto-note">The backups list and the restore confirmation follow the same broad-section style as B3; the confirmation requires typing <span class="mono">RESTORE</span>, as in proposal A.</p>
+    </section>
+
+</main>
+</body>
+</html>
