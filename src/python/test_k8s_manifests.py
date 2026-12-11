@@ -59,11 +59,22 @@ class K8sManifestsTest(unittest.TestCase):
         self.vector_db = load("vector-db-server")
 
     def test_everything_in_one_namespace(self):
+        self.assertEqual({("Namespace", NAMESPACE)}, set(load("namespace")))
         for docs in (self.mcp, self.llm, self.vector_db):
-            self.assertIn(("Namespace", NAMESPACE), docs)
-            for (kind, _), doc in docs.items():
-                if kind != "Namespace":
-                    self.assertEqual(NAMESPACE, doc["metadata"]["namespace"])
+            for doc in docs.values():
+                self.assertEqual(NAMESPACE, doc["metadata"]["namespace"])
+
+    def test_service_kustomizations_never_include_the_namespace(self):
+        # "kubectl delete -k <service>" deletes every object of the kustomization; if the
+        # Namespace were one of them, the database volume and the Secrets would be deleted too.
+        for service in ("mcp-server", "llm-server", "vector-db-server"):
+            self.assertNotIn("Namespace", {kind for kind, _ in load(service)}, service)
+            with open(os.path.join(K8S_DIR, service, "kustomization.yaml"), encoding="utf-8") as f:
+                kustomization = yaml.safe_load(f)
+            for resource in kustomization["resources"]:
+                with open(os.path.join(K8S_DIR, service, resource), encoding="utf-8") as f:
+                    kinds = {d["kind"] for d in yaml.safe_load_all(f) if d}
+                self.assertNotIn("Namespace", kinds, "{}: {}".format(service, resource))
 
     def test_mcp_server_is_internal_and_mounts_code_folder(self):
         service = self.mcp[("Service", "mcp-server")]
@@ -183,7 +194,7 @@ class VectorDbHelmChartTest(unittest.TestCase):
         cls.raw = load("vector-db-server")
 
     def test_same_objects_as_raw_manifests(self):
-        raw = {key for key in self.raw if key[0] != "Namespace"}
+        raw = set(self.raw)
         self.assertEqual(raw | {("ConfigMap", "vector-db-server-initdb"), ("ConfigMap", "vector-db-server-hba")}, set(self.helm))
 
     def test_same_container_settings_as_raw_manifests(self):
