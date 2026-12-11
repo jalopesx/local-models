@@ -32,6 +32,11 @@ public class ApiExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, e);
     }
 
+    @ExceptionHandler(ChatExceptions.ServiceUnavailable.class)
+    ResponseEntity<Map<String, String>> serviceUnavailable(RuntimeException e) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, e);
+    }
+
     private static ResponseEntity<Map<String, String>> error(HttpStatus status, RuntimeException e) {
         return ResponseEntity.status(status).body(Map.of("error", e.getMessage()));
     }

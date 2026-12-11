@@ -8,6 +8,8 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import org.jalopesx.web.backup.MaintenanceBarrier;
+import org.jalopesx.web.backup.MaintenanceBarrier.Guard;
 import org.jalopesx.web.chat.ChatStore.Conversation;
 import org.jalopesx.web.chat.ChatStore.Pending;
 import org.jalopesx.web.security.AccessTokens;
@@ -42,12 +44,14 @@ public class ChatController {
     private final ChatService _chat;
     private final ChatStore _store;
     private final AccessTokens _tokens;
+    private final MaintenanceBarrier _barrier;
     private final ExecutorService _executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    public ChatController(ChatService chat, ChatStore store, AccessTokens tokens) {
+    public ChatController(ChatService chat, ChatStore store, AccessTokens tokens, MaintenanceBarrier barrier) {
         _chat = chat;
         _store = store;
         _tokens = tokens;
+        _barrier = barrier;
     }
 
     @GetMapping("/conversations")
@@ -58,7 +62,9 @@ public class ChatController {
     @PostMapping("/conversations")
     @ResponseStatus(HttpStatus.CREATED)
     public Conversation create(Authentication authentication, @RequestBody(required = false) TitleRequest request) {
-        return _chat.create(CurrentUser.of(authentication), request == null ? null : request.title());
+        try (Guard ignored = _barrier.beginMutation()) {
+            return _chat.create(CurrentUser.of(authentication), request == null ? null : request.title());
+        }
     }
 
     @GetMapping("/conversations/{id}")
@@ -80,36 +86,52 @@ public class ChatController {
 
     @PatchMapping("/conversations/{id}")
     public void rename(Authentication authentication, @PathVariable long id, @RequestBody TitleRequest request) {
-        _chat.rename(CurrentUser.of(authentication), id, request.title());
+        try (Guard ignored = _barrier.beginMutation()) {
+            _chat.rename(CurrentUser.of(authentication), id, request.title());
+        }
     }
 
     @DeleteMapping("/conversations/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication authentication, @PathVariable long id) {
-        _chat.delete(CurrentUser.of(authentication), id);
+        try (Guard ignored = _barrier.beginMutation()) {
+            _chat.delete(CurrentUser.of(authentication), id);
+        }
     }
 
     @PostMapping("/conversations/{id}/messages")
     public SseEmitter send(Authentication authentication, @PathVariable long id, @RequestBody MessageRequest request, HttpServletRequest http) {
-        CurrentUser user = CurrentUser.of(authentication);
-        Conversation conversation = _chat.checkSend(user, id, request.content());
-        ChatUser chatUser = chatUser(authentication, user, http);
-        return stream(events -> _chat.send(chatUser, conversation, request.content(), events));
+        Guard guard = _barrier.beginMutation();
+        try {
+            CurrentUser user = CurrentUser.of(authentication);
+            Conversation conversation = _chat.checkSend(user, id, request.content());
+            ChatUser chatUser = chatUser(authentication, user, http);
+            return stream(events -> _chat.send(chatUser, conversation, request.content(), events), guard);
+        } catch (RuntimeException e) {
+            guard.close();
+            throw e;
+        }
     }
 
     @PostMapping("/confirmations/{id}")
     public SseEmitter answer(Authentication authentication, @PathVariable UUID id, @RequestBody AnswerRequest request, HttpServletRequest http) {
-        CurrentUser user = CurrentUser.of(authentication);
-        Pending pending = _chat.checkAnswer(user, id);
-        ChatUser chatUser = chatUser(authentication, user, http);
-        return stream(events -> _chat.answer(chatUser, pending, request.approved(), events));
+        Guard guard = _barrier.beginMutation();
+        try {
+            CurrentUser user = CurrentUser.of(authentication);
+            Pending pending = _chat.checkAnswer(user, id);
+            ChatUser chatUser = chatUser(authentication, user, http);
+            return stream(events -> _chat.answer(chatUser, pending, request.approved(), events), guard);
+        } catch (RuntimeException e) {
+            guard.close();
+            throw e;
+        }
     }
 
     private ChatUser chatUser(Authentication authentication, CurrentUser user, HttpServletRequest http) {
         return new ChatUser(user.name(), user.profile(), () -> _tokens.accessToken(authentication), http.getRemoteAddr());
     }
 
-    private SseEmitter stream(java.util.function.Consumer<ChatEvents> work) {
+    private SseEmitter stream(java.util.function.Consumer<ChatEvents> work, Guard guard) {
         SseEmitter emitter = new SseEmitter(0L);
         ChatEvents events = (event, data) -> {
             try {
@@ -128,6 +150,7 @@ public class ChatController {
                 LOG.error("chat turn failed", e);
                 events.send("error", Map.of("code", "internal", "message", "Unexpected error: the answer could not be completed."));
             } finally {
+                guard.close();
                 emitter.complete();
             }
         });
