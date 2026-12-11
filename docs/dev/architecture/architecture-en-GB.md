@@ -442,7 +442,7 @@ Secrets: database passwords (one Secret for the `restore` user, mounted only in 
 | `auth-server` | `LoadBalancer` (localhost) | The PC's browser (login pages); admin console allowed only from `localhost` |
 | `llm-server`, `mcp-server`, `embedding-server`, `vector-db-server` | `ClusterIP` | Inside the cluster only (`kubectl port-forward` for development) |
 
-**Open point (found in phase P3):** Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile. On a PC whose network is classified as *Public*, the `auth-server` (and later the `web-server`) can be reached from the local network. Possible measures: a Windows Firewall rule that blocks inbound connections to these ports (block rules take precedence over allow rules), or `ClusterIP` services reached through `kubectl port-forward`, which listens on `127.0.0.1` only.
+Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile (found in phase P3). A Windows Firewall rule, created at installation by `src/bin/block-published-ports.ps1`, blocks inbound connections from the network to the published ports (8180 `auth-server`, 8080 `web-server`) on every profile; block rules take precedence over allow rules, and loopback traffic from the PC's browser is not filtered (decision D20).
 
 ### 9.3 Network policies
 
@@ -545,6 +545,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
 | D18 | PostgreSQL 18 + pgvector 1.0.0; a `template_vector` template database lets the non-superuser `restore` user recreate `knowledge` with the `vector` extension (phase P1) |
 | D19 | `auth-server` image with the realm and the BrainPlay theme baked in; realm imported on the first start only; no master-realm administrator; administrators manage users in the realm console (phase P3) |
+| D20 | Published ports (8180, 8080) blocked from the network by a Windows Firewall rule (`src/bin/block-published-ports.ps1`), because Docker Desktop publishes `LoadBalancer` services on all interfaces (phase P3) |
 
 ## 14. Open Questions
 

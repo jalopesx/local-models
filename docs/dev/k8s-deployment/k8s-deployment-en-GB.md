@@ -64,6 +64,14 @@ Files:
    .\src\bin\create-auth-server-secrets.ps1 -AdminUsername admin
    ```
 
+7. Block the published ports from the network (once per PC, in a PowerShell window opened with *Run as administrator*). Docker Desktop publishes `LoadBalancer` services (`auth-server` 8180, later `web-server` 8080) on **all** network interfaces, and its own firewall rule allows inbound connections on the *Public* profile. This rule blocks them from the network on every profile; the browser on the PC is not affected (loopback traffic is not filtered):
+
+   ```powershell
+   .\src\bin\block-published-ports.ps1
+   ```
+
+   Check: `Get-NetFirewallRule -DisplayName "local-models: block inbound to published ports"`. Remove: `.\src\bin\block-published-ports.ps1 -Remove`.
+
 6. Model files and images (the only step that needs the internet; run it once, and again only to change a model or an image):
 
    ```powershell
@@ -151,7 +159,7 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 - **Realm import on the first start only:** the realm, the client secret and the first administrator are read from the image and the Secrets only when the `keycloak` database is empty. Changing a Secret later changes nothing in Keycloak; change the value in the console instead (for the client secret: *Clients → web-server → Credentials*, then update the Secret for the web-server).
 - **Master realm:** no master administrator is created, so the master administration console cannot be used. To recover access in an emergency, create a temporary one with `kubectl -n local-models exec -it deploy/auth-server -- /opt/keycloak/bin/kc.sh bootstrap-admin user --optimized` (and delete it afterwards).
 - **Password policy:** at least 12 characters, with upper case, lower case and digits, different from the user name and from the last 3 passwords. After 5 failed sign-ins the account is locked for 1 to 15 minutes. Login and administration events are kept for 30 days.
-- **Exposure (open point):** Docker Desktop publishes the `LoadBalancer` port 8180 on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's own Windows Firewall rule allows inbound connections on the *Public* profile. On a PC whose network is classified as *Public*, the login pages can therefore be reached from the local network. See the architecture document, section 9.2.
+- **Exposure:** Docker Desktop publishes port 8180 on all network interfaces; the firewall rule of Prerequisites step 7 (`src/bin/block-published-ports.ps1`) keeps it reachable only from this PC. Without that rule, on a network classified as *Public*, the login pages can be reached from the local network.
 - **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` builds the image and checks the realm import, the theme, and the first sign-in flow (password change, then creating a user) in disposable containers.
 
 ## llm-server and embedding-server
