@@ -33,4 +33,11 @@ public final class ChatExceptions {
             super(message);
         }
     }
+
+    /** 503 */
+    public static class ServiceUnavailable extends RuntimeException {
+        public ServiceUnavailable(String message) {
+            super(message);
+        }
+    }
 }

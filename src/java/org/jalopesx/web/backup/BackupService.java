@@ -49,15 +49,18 @@ public class BackupService {
     private final JdbcClient _jdbc;
     private final KubernetesJobs _jobs;
     private final MaintenanceMode _maintenance;
+    private final MaintenanceBarrier _barrier;
     private final AuditService _audit;
     private final JsonMapper _json;
     private final LocalModelsProperties.Backup _settings;
     private final AtomicBoolean _running = new AtomicBoolean();
 
-    public BackupService(JdbcClient jdbc, @Lazy KubernetesJobs jobs, MaintenanceMode maintenance, AuditService audit, JsonMapper json, LocalModelsProperties properties) {
+    public BackupService(JdbcClient jdbc, @Lazy KubernetesJobs jobs, MaintenanceMode maintenance, MaintenanceBarrier barrier, AuditService audit, JsonMapper json,
+            LocalModelsProperties properties) {
         _jdbc = jdbc;
         _jobs = jobs;
         _maintenance = maintenance;
+        _barrier = barrier;
         _audit = audit;
         _json = json;
         _settings = properties.backup();
@@ -135,49 +138,51 @@ public class BackupService {
     }
 
     void runRestore(CurrentUser user, BackupRecord backup, String clientIp) {
-        Duration timeout = Duration.ofMinutes(_settings.jobTimeoutMinutes());
-        // Maintenance first, so that nothing changes between the safety backup and the restore.
-        _maintenance.enter("Restoring the backup of " + backup.requestedAt() + ": taking a safety backup of the current data.", user.name(),
-                backup.requestedAt().toString());
-        BackupRecord safety = insert("safety", user.name());
-        runBackup(safety);
-        if (!"completed".equals(get(safety.id()).status())) {
-            // The current data is unchanged: leave maintenance mode, nothing was restored.
-            _maintenance.leave();
-            _audit.record(user.name(), user.profile(), "restore", backup.folder(), "not started: the safety backup failed", clientIp);
-            insertRestore(backup.folder(), safety.folder(), user.name(), "failed", "the safety backup failed; nothing was restored");
-            return;
-        }
-        _maintenance.update(MaintenanceMode.STEP_RESTORE, "Restoring the backup of " + backup.requestedAt() + ". The application will be back in a few minutes.");
-        KubernetesJobs.JobResult result;
-        try {
-            result = _jobs.run("restore", jobName("restore"), Map.of("BACKUP_FOLDER", backup.folder()), timeout);
-        } catch (RuntimeException e) {
-            result = new KubernetesJobs.JobResult(false, e.getMessage());
-        }
-        if (!result.succeeded()) {
-            // The databases may be partly restored: stay in maintenance mode until an administrator restores again (the safety backup).
-            LOG.error("RESTORE of {} failed: {}", backup.folder(), result.log());
-            _maintenance.update(MaintenanceMode.STEP_FAILED,
-                    "The restore failed. An administrator must restore again (for example the safety backup " + safety.folder() + ").");
-            String error = tail(result.log());
-            tryRecord(() -> insertRestore(backup.folder(), safety.folder(), user.name(), "failed", error));
-            return;
-        }
-        _maintenance.update(MaintenanceMode.STEP_RESTART, "Data restored. Restarting the services; the application will be back in a moment.");
-        for (String deployment : _settings.restartDeployments()) {
-            try {
-                _jobs.restart(deployment.strip(), timeout);
-            } catch (RuntimeException e) {
-                LOG.error("restart of {} after the restore failed: {}", deployment, e.getMessage());
+        try (MaintenanceBarrier.Guard ignored = _barrier.beginRestore()) {
+            Duration timeout = Duration.ofMinutes(_settings.jobTimeoutMinutes());
+            _maintenance.enter("Restoring the backup of " + backup.requestedAt() + ": taking a safety backup of the current data.", user.name(),
+                    backup.requestedAt().toString());
+            BackupRecord safety = insert("safety", user.name());
+            runBackup(safety);
+            if (!"completed".equals(get(safety.id()).status())) {
+                // The current data is unchanged: leave maintenance mode, nothing was restored.
+                _maintenance.leave();
+                _audit.record(user.name(), user.profile(), "restore", backup.folder(), "not started: the safety backup failed", clientIp);
+                insertRestore(backup.folder(), safety.folder(), user.name(), "failed", "the safety backup failed; nothing was restored");
+                return;
             }
+            _maintenance.update(MaintenanceMode.STEP_RESTORE,
+                    "Restoring the backup of " + backup.requestedAt() + ". The application will be back in a few minutes.");
+            KubernetesJobs.JobResult result;
+            try {
+                result = _jobs.run("restore", jobName("restore"), Map.of("BACKUP_FOLDER", backup.folder()), timeout);
+            } catch (RuntimeException e) {
+                result = new KubernetesJobs.JobResult(false, e.getMessage());
+            }
+            if (!result.succeeded()) {
+                // The databases may be partly restored: stay in maintenance mode until an administrator restores again (the safety backup).
+                LOG.error("RESTORE of {} failed: {}", backup.folder(), result.log());
+                _maintenance.update(MaintenanceMode.STEP_FAILED,
+                        "The restore failed. An administrator must restore again (for example the safety backup " + safety.folder() + ").");
+                String error = tail(result.log());
+                tryRecord(() -> insertRestore(backup.folder(), safety.folder(), user.name(), "failed", error));
+                return;
+            }
+            _maintenance.update(MaintenanceMode.STEP_RESTART, "Data restored. Restarting the services; the application will be back in a moment.");
+            for (String deployment : _settings.restartDeployments()) {
+                try {
+                    _jobs.restart(deployment.strip(), timeout);
+                } catch (RuntimeException e) {
+                    LOG.error("restart of {} after the restore failed: {}", deployment, e.getMessage());
+                }
+            }
+            // The backups and restores tables now hold the restored data: rebuild the list from the backup folders.
+            rebuildList();
+            insertRestore(backup.folder(), safety.folder(), user.name(), "completed", null);
+            _audit.record(user.name(), user.profile(), "RESTORE", backup.folder(), "completed; safety backup " + safety.folder(), clientIp);
+            LOG.warn("RESTORE of {} completed", backup.folder());
+            _maintenance.leave();
         }
-        // The backups and restores tables now hold the restored data: rebuild the list from the backup folders.
-        rebuildList();
-        insertRestore(backup.folder(), safety.folder(), user.name(), "completed", null);
-        _audit.record(user.name(), user.profile(), "RESTORE", backup.folder(), "completed; safety backup " + safety.folder(), clientIp);
-        LOG.warn("RESTORE of {} completed", backup.folder());
-        _maintenance.leave();
     }
 
     void runBackup(BackupRecord record) {
