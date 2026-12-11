@@ -29,7 +29,8 @@ public class LlmClient implements LlmGateway {
     private final URI _endpoint;
     private final LocalModelsProperties.Llm _settings;
     private final JsonMapper _json;
-    private final HttpClient _http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).proxy(HttpClient.Builder.NO_PROXY).build();
+    private final HttpClient _http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).proxy(HttpClient.Builder.NO_PROXY)
+            .version(HttpClient.Version.HTTP_1_1).build();
 
     public LlmClient(LocalModelsProperties properties, JsonMapper json) {
         _settings = properties.llm();

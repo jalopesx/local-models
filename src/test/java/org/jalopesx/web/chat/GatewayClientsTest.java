@@ -31,6 +31,7 @@ class GatewayClientsTest {
     private String _base;
     private final List<JsonNode> _bodies = new ArrayList<>();
     private final List<String> _authorizations = new ArrayList<>();
+    private final List<String> _protocols = new ArrayList<>();
     private volatile String _contentType = "text/event-stream";
     private volatile String _response = "";
     private volatile int _status = 200;
@@ -51,6 +52,7 @@ class GatewayClientsTest {
     private void handle(HttpExchange exchange) throws IOException {
         _bodies.add(ChatFakes.JSON.readTree(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
         _authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
+        _protocols.add(exchange.getProtocol());
         byte[] bytes = _response.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", _contentType);
         exchange.sendResponseHeaders(_status, bytes.length);
@@ -99,6 +101,7 @@ class GatewayClientsTest {
         assertTrue(request.path("stream").asBoolean());
         assertFalse(request.path("chat_template_kwargs").path("enable_thinking").asBoolean(true));
         assertEquals("auto", request.path("tool_choice").asString());
+        assertEquals("HTTP/1.1", _protocols.getFirst(), "vLLM does not accept a clear-text HTTP/2 upgrade");
     }
 
     @Test
