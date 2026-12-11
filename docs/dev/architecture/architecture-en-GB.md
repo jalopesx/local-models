@@ -5,9 +5,9 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.8 (draft for review)
+**Version:** 0.9 (draft for review)
 **Date:** 2026-12-11
-**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3)
+**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3), `mcp-server` (phase P4)
 
 <div style="page-break-after: always;"></div>
 
@@ -141,7 +141,7 @@ Python service, rewritten on top of the official MCP Python SDK. It exposes two 
 | `read_file` | `filename` | Content of a file in the code folder |
 | `write_file` | `filename`, `content` | Writes a file in the code folder: code or any other text content (only after the user confirms, section 6.2) |
 
-The code-folder tools (`list_files`, `read_file`, `write_file`) are kept from the current server (`write_file` replaces the former `generate_code`, since it can write code or any other text file) and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
+The code-folder tools (`list_files`, `read_file`, `write_file`) were kept from the former Flask server (`write_file` replaces `generate_code`, since it can write code or any other text file) and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved (symbolic links included) and must stay inside the code folder: absolute paths and `..` that leave the folder are rejected.
 
 **Administration API (`/admin/api`, REST/JSON)** — used only by the `web-server`, never listed in `tools/list`:
 
@@ -324,7 +324,7 @@ sequenceDiagram
 | MCP audit | `mcp-server` | `knowledge.mcp_audit_log` records older than `audit-retention-days` | 30 days |
 | Keycloak events | `auth-server` | Login events (Keycloak's own event expiration) | 30 days |
 
-The `web-server` and `mcp-server` tasks run every day (default cron `0 0 3 * * *`, configurable), each in one transaction, and write one audit record with the number of records deleted. Both servers run a single replica; if one is ever scaled out, its task must take a database lock first so that only one replica runs it.
+The `web-server` and `mcp-server` tasks run every day at 03:00 (configurable: `housekeeping.cron` in the `web-server`, `housekeeping.daily-at` in the `mcp-server`), each in one transaction, and write one audit record with the number of records deleted. Both servers run a single replica; if one is ever scaled out, its task must take a database lock first so that only one replica runs it.
 
 ### 6.5 Backup on demand
 
@@ -416,8 +416,8 @@ All configuration is in standard `.yaml` / `.properties` files, overridden in Ku
 
 | Component | File | Main settings |
 |---|---|---|
-| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.confirmation-timeout-minutes` (10), `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
-| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `read-url.max-pages-per-message` (3), `read-url.page-token-budget` (1500), `read-url.timeout-seconds`, `read-url.max-page-size-mb`, `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
+| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `read-url.max-pages-per-message` (3), `chat.confirmation-timeout-minutes` (10), `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
+| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `read-url.page-token-budget` (1500), `read-url.timeout-seconds`, `read-url.max-page-size-mb`, `read-url.max-redirects` (5), `ingestion.poll-seconds`, `housekeeping.audit-retention-days` (30), `housekeeping.daily-at` (`03:00`) |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
 | `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
 
@@ -546,6 +546,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D18 | PostgreSQL 18 + pgvector 1.0.0; a `template_vector` template database lets the non-superuser `restore` user recreate `knowledge` with the `vector` extension (phase P1) |
 | D19 | `auth-server` image with the realm and the BrainPlay theme baked in; realm imported on the first start only; no master-realm administrator; administrators manage users in the realm console (phase P3) |
 | D20 | Published ports (8180, 8080) blocked from the network by a Windows Firewall rule (`src/bin/block-published-ports.ps1`), because Docker Desktop publishes `LoadBalancer` services on all interfaces (phase P3) |
+| D21 | `mcp-server` in Python with Starlette and the MCP SDK 2.3.0 (stateless streamable HTTP, JSON answers); JWT validated with the Keycloak keys (issuer, audience `mcp-server`, authorised party `web-server`); schema migrations of its own (`schema_version`); ingestion worker and housekeeping as threads in the single replica; `read_url` checks the address when resolved and again when connected (phase P4) |
 
 ## 14. Open Questions
 

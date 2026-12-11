@@ -7,6 +7,9 @@ metadata:
     {{- include "mcp-server.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  # One replica: the ingestion worker and the housekeeping run inside it.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "mcp-server.selectorLabels" . | nindent 6 }}
@@ -14,7 +17,13 @@ spec:
     metadata:
       labels:
         {{- include "mcp-server.labels" . | nindent 8 }}
+      annotations:
+        # Restart the pod when the configuration changes.
+        checksum/config: {{ .Files.Get "files/config.yaml" | sha256sum }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
       containers:
         - name: mcp-server
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -23,32 +32,45 @@ spec:
             - name: http
               containerPort: {{ .Values.containerPort }}
           env:
-            - name: CODE_FOLDER
-              value: {{ .Values.codeFolder.mountPath | quote }}
-            - name: MCP_HOST
-              value: "0.0.0.0"
-            - name: MCP_PORT
-              value: {{ .Values.containerPort | quote }}
-            {{- with .Values.extraEnv }}
-            {{- toYaml . | nindent 12 }}
-            {{- end }}
+            - name: MCP_CONFIG
+              value: /app/config/config.yaml
+            - name: KNOWLEDGE_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.databasePasswordSecret }}
+                  key: password
           volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
             - name: code-folder
               mountPath: {{ .Values.codeFolder.mountPath }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 10
-            periodSeconds: 20
+            periodSeconds: 30
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        - name: config
+          configMap:
+            name: mcp-server-config
         - name: code-folder
           hostPath:
             path: {{ .Values.codeFolder.hostPath }}

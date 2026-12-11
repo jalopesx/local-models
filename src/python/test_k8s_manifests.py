@@ -17,6 +17,7 @@ K8S_DIR = os.path.join(REPO, "src", "infra", "k8s")
 HELM_DIR = os.path.join(REPO, "src", "infra", "helm")
 VECTOR_DB_CONFIG = os.path.join(REPO, "config", "vector-db-server")
 VECTOR_DB_FILES = {"10-databases.sh": os.path.join("initdb", "10-databases.sh"), "pg_hba.conf": "pg_hba.conf"}
+MCP_CONFIG = os.path.join(REPO, "src", "python", "mcp-server", "config.yaml")
 NAMESPACE = "local-models"
 
 
@@ -79,17 +80,41 @@ class K8sManifestsTest(unittest.TestCase):
                     kinds = {d["kind"] for d in yaml.safe_load_all(f) if d}
                 self.assertNotIn("Namespace", kinds, "{}: {}".format(service, resource))
 
-    def test_mcp_server_is_internal_and_mounts_code_folder(self):
+    def test_mcp_server_is_internal_and_mounts_code_folder_and_config(self):
         service = self.mcp[("Service", "mcp-server")]
         self.assertEqual("ClusterIP", service["spec"]["type"])
         self.assertEqual(5000, service["spec"]["ports"][0]["port"])
 
         deployment = self.mcp[("Deployment", "mcp-server")]
-        volume = deployment["spec"]["template"]["spec"]["volumes"][0]
-        self.assertEqual("/run/desktop/mnt/host/c/work/local-models/src", volume["hostPath"]["path"])
-        env = {e["name"]: e.get("value") for e in container(deployment)["env"]}
-        self.assertEqual(container(deployment)["volumeMounts"][0]["mountPath"], env["CODE_FOLDER"])
-        self.assertEqual("0.0.0.0", env["MCP_HOST"])
+        volumes = {v["name"]: v for v in deployment["spec"]["template"]["spec"]["volumes"]}
+        self.assertEqual("/run/desktop/mnt/host/c/work/local-models/src", volumes["code-folder"]["hostPath"]["path"])
+        self.assertEqual("mcp-server-config", volumes["config"]["configMap"]["name"])
+        mounts = {m["name"]: m["mountPath"] for m in container(deployment)["volumeMounts"]}
+        with open(MCP_CONFIG, encoding="utf-8") as f:
+            config = yaml.safe_load(f)
+        self.assertEqual(config["code-folder"], mounts["code-folder"])
+        self.assertEqual(config["server"]["port"], container(deployment)["ports"][0]["containerPort"])
+        env = {e["name"]: e for e in container(deployment)["env"]}
+        self.assertEqual(mounts["config"] + "/config.yaml", env["MCP_CONFIG"]["value"])
+        self.assertEqual({"name": "vector-db-mcp", "key": "password"}, env["KNOWLEDGE_DB_PASSWORD"]["valueFrom"]["secretKeyRef"])
+
+    def test_mcp_server_config_points_to_the_cluster_services(self):
+        with open(MCP_CONFIG, encoding="utf-8") as f:
+            config = yaml.safe_load(f)
+        self.assertEqual("vector-db-server.{}.svc.cluster.local".format(NAMESPACE), config["database"]["host"])
+        self.assertEqual(("knowledge", "mcp"), (config["database"]["name"], config["database"]["user"]))
+        self.assertNotIn("password", config["database"])
+        self.assertEqual("http://embedding-server.{}.svc.cluster.local:8080".format(NAMESPACE), config["embedding"]["url"])
+        self.assertEqual("http://localhost:8180/realms/local-models", config["oidc"]["issuer"])
+        self.assertTrue(config["oidc"]["jwks-url"].startswith("http://auth-server.{}.svc.cluster.local:8180/realms/local-models/".format(NAMESPACE)))
+        self.assertEqual(20, config["upload"]["max-size-mb"])
+        self.assertEqual(30, config["housekeeping"]["audit-retention-days"])
+        self.assertEqual("por+eng", config["ocr"]["languages"])
+
+    def test_mcp_server_config_copies_are_identical(self):
+        original = read_bytes(MCP_CONFIG)
+        for copy in (os.path.join(K8S_DIR, "mcp-server", "files", "config.yaml"), os.path.join(HELM_DIR, "mcp-server", "files", "config.yaml")):
+            self.assertEqual(original, read_bytes(copy), copy + " differs from src/python/mcp-server/config.yaml")
 
     def test_llm_server_is_internal_and_uses_gpu(self):
         service = self.llm[("Service", "llm-server")]
@@ -328,10 +353,11 @@ class ServiceHelmChartsTest(unittest.TestCase):
         return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(rendered) if d}
 
     def test_same_containers_and_services_as_raw_manifests(self):
-        for chart in ("llm-server", "embedding-server", "auth-server"):
+        for chart in ("llm-server", "embedding-server", "auth-server", "mcp-server"):
             helm = self.render(chart)
             raw = load(chart)
-            self.assertEqual(set(raw), set(helm), chart)
+            generated = {("ConfigMap", "mcp-server-config")} if chart == "mcp-server" else set()  # kustomize configMapGenerator
+            self.assertEqual(set(raw) | generated, set(helm), chart)
             helm_container = container(helm[("Deployment", chart)])
             raw_container = container(raw[("Deployment", chart)])
             for key in ("image", "args", "env", "volumeMounts", "resources", "ports", "startupProbe", "readinessProbe", "securityContext"):
@@ -341,6 +367,10 @@ class ServiceHelmChartsTest(unittest.TestCase):
             raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             self.assertEqual(raw_volumes, helm_volumes, chart)
+
+    def test_mcp_server_config_map_contains_the_config_file(self):
+        content = self.render("mcp-server")[("ConfigMap", "mcp-server-config")]["data"]["config.yaml"]
+        self.assertEqual(read_bytes(MCP_CONFIG).decode("utf-8").replace("\r\n", "\n").rstrip("\n"), content.replace("\r\n", "\n"))
 
 
 if __name__ == "__main__":

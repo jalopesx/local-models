@@ -6,7 +6,7 @@ Five services in the `local-models` namespace of the Docker Desktop Kubernetes c
 |---|---|---|---|
 | `llm-server` | `vllm/vllm-openai:v0.34.0` (Qwen/Qwen3-14B-AWQ, GPU) | `ClusterIP` 8000 | `http://llm-server.local-models.svc.cluster.local:8000/v1` (inside the cluster only; from the PC with `kubectl port-forward`) |
 | `embedding-server` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1` (BAAI/bge-m3, CPU) | `ClusterIP` 8080 | `http://embedding-server.local-models.svc.cluster.local:8080` (inside the cluster only) |
-| `mcp-server` | `mcp-server:1.0` (built locally) | `ClusterIP` 5000 | `http://mcp-server.local-models.svc.cluster.local:5000` (inside the cluster only) |
+| `mcp-server` | `mcp-server:2.0` (built locally: MCP tools, knowledge-base administration API, Tesseract OCR) | `ClusterIP` 5000 | `http://mcp-server.local-models.svc.cluster.local:5000` (inside the cluster only) |
 | `auth-server` | `auth-server:1.0` (built locally: Keycloak 26.6.3, realm `local-models`, BrainPlay login theme) | `LoadBalancer` 8180 → 8080 | `http://localhost:8180` (browser); `http://auth-server.local-models.svc.cluster.local:8180` (inside the cluster) |
 | `vector-db-server` | `pgvector/pgvector:1.0.0-pg18-trixie` (PostgreSQL 18 + pgvector) | `ClusterIP` 5432 | `vector-db-server.local-models.svc.cluster.local:5432` (inside the cluster only) |
 
@@ -14,7 +14,7 @@ The `llm-server` pod gets the mcp-server address in the `MCP_SERVER_URL` environ
 
 Volumes (Docker Desktop exposes `C:` at `/run/desktop/mnt/host/c`):
 
-- mcp-server: `C:\work\local-models\src` → `/app/code_folder` (`CODE_FOLDER`)
+- mcp-server: `C:\work\local-models\src` → `/app/code_folder` (`code-folder` in its `config.yaml`)
 - llm-server: `%USERPROFILE%\.cache\huggingface` → `/root/.cache/huggingface` (preloaded model files, read-only)
 - embedding-server: `%USERPROFILE%\.cache\huggingface\hub` → `/data` (preloaded model files, read-only)
 - vector-db-server: persistent volume claim `data-vector-db-server-0` (10 Gi, storage class `hostpath`) → `/var/lib/postgresql`
@@ -26,7 +26,7 @@ Files:
 - Model preload: `src/bin/preload-models.ps1`; smoke test: `src/bin/smoke-test-models.ps1`
 - Database initialisation: `config/vector-db-server/` (`initdb/10-databases.sh`, `pg_hba.conf`). The raw manifests and the Helm chart each keep a copy in their `files/` folder; after changing a file in `config/`, copy it to both (the tests fail while they differ).
 - Deploy scripts (all services): `src/infra/k8s/deploy.bat`, `src/infra/helm/deploy.bat`
-- Image build: `src/infra/docker/deploy.bat` builds `mcp-server:1.0` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`) and `auth-server:1.0` (Dockerfile in `src/infra/docker/auth-server/`, build contexts `auth-config` = `config/auth-server` and `logos` = `docs/logos`)
+- Image build: `src/infra/docker/deploy.bat` builds `mcp-server:2.0` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`) and `auth-server:1.0` (Dockerfile in `src/infra/docker/auth-server/`, build contexts `auth-config` = `config/auth-server` and `logos` = `docs/logos`)
 - Keycloak realm and login theme: `config/auth-server/` (`realm-local-models.json`, `themes/brainplay/`), baked into the `auth-server` image
 
 ## Prerequisites
@@ -120,7 +120,7 @@ Use one method or the other, not both: they create the same objects.
 kubectl -n local-models get pods,svc
 kubectl -n local-models logs -f deploy/llm-server
 .\src\bin\smoke-test-models.ps1
-kubectl -n local-models exec deploy/llm-server -- curl -s http://mcp-server:5000/health
+kubectl -n local-models exec deploy/mcp-server -- python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5000/health/ready').read().decode())"
 kubectl -n local-models exec statefulset/vector-db-server -- psql -U postgres -c "\l"
 ```
 
@@ -143,6 +143,20 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
   ```
 
 - **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` starts a disposable container with `config/vector-db-server` and checks every user's access rules (needs Docker).
+
+## mcp-server
+
+- **Entry points** (both need a user's access token from the auth-server, sent by the web-server): the MCP endpoint `/mcp/` (tools `list_themes`, `search_knowledge`, `read_url`, `list_files`, `read_file`, `write_file`) and the administration API `/admin/api/` (themes and documents; changes need the `administrator` role). Health: `/health` (alive) and `/health/ready` (database reachable).
+- **Configuration:** `src/python/mcp-server/config.yaml`, mounted from the ConfigMap `mcp-server-config`. The raw manifests and the Helm chart keep a copy in their `files/` folder; after changing the original, copy it to both (the tests fail while they differ), then apply and restart: `kubectl -n local-models rollout restart deploy/mcp-server` (Helm restarts it by itself). The database password comes from the Secret `vector-db-mcp`.
+- **Database:** on start, the mcp-server creates or updates its tables in the `knowledge` database (`src/python/mcp-server/mcp_server/migrations/`, table `schema_version`).
+- **Documents:** an upload returns at once with status `processing`; a background worker extracts the text (Tesseract OCR, Portuguese and English, for scanned PDF pages), splits it into chunks, gets their embeddings from the embedding-server and sets the status `ready`, or `error` with the message.
+- **Audit:** every MCP call, administration request, refused token and document processing is in the table `mcp_audit_log` and in the pod log (JSON lines). Records older than 30 days are deleted every day at 03:00 (UTC). Show the latest:
+
+  ```powershell
+  kubectl -n local-models exec statefulset/vector-db-server -- psql -U postgres -d knowledge -c "select timestamp, user_name, action, result from mcp_audit_log order by id desc limit 20"
+  ```
+
+- **Tests:** `python -m unittest discover -s src/python` (unit tests, fakes for the database and the embedding-server; the OCR test needs Tesseract). The integration test `src/python/itest_mcp_server.py` (needs Docker) starts the database, the auth-server, a fake embedding-server and the mcp-server image, signs users in to Keycloak and checks upload, OCR, search by theme, permissions, audit and housekeeping.
 
 ## auth-server
 
@@ -182,8 +196,5 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 - `--ipc=host` from the docker script is replaced by a memory `emptyDir` on `/dev/shm` (4Gi).
 - The llm-server Deployment uses the `Recreate` strategy, because there is only one GPU.
 - vLLM does not call tools itself: it returns `tool_calls`, and the caller executes them against `MCP_SERVER_URL`.
-- `mcp_server.py` now reads `CODE_FOLDER`, `MCP_HOST` (default `0.0.0.0`), `MCP_PORT` (5000) and `MCP_DEBUG` (false)
-  from the environment; it previously listened only on `127.0.0.1`, which other pods cannot reach.
-- `Werkzeug` is pinned to 2.0.3 because Flask 2.0.1 fails to import with Werkzeug 3.x.
 - The Hugging Face cache path in the llm-server and embedding-server manifests and `values.yaml` contains the Windows user name: change it on another PC.
-- Tests: `python -m unittest discover -s src/python` (`test_mcp_server.py`, `test_k8s_manifests.py`; needs Flask and PyYAML, and `helm` for the chart tests). Integration tests: `python -m unittest discover -s src/python -p "itest_*.py"` (needs Docker).
+- Tests: `python -m unittest discover -s src/python` (`test_mcp_*.py`, `test_k8s_manifests.py`; needs `src/python/requirements-test.txt`, Tesseract for the OCR test, and `helm` for the chart tests). Integration tests: `python -m unittest discover -s src/python -p "itest_*.py"` (needs Docker).

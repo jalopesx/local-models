@@ -1,6 +1,8 @@
 mcp-server is running inside the cluster at:
   http://{{ include "mcp-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+  MCP endpoint: /mcp/   Administration API: /admin/api/   (both need a user's access token)
 
-Health check from your PC:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mcp-server.name" . }} 5000:{{ .Values.service.port }}
-  curl http://localhost:5000/health
+Health check:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "mcp-server.name" . }} -- python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:5000/health/ready').read().decode())"
+Logs (JSON lines; every call is also in the knowledge database, table mcp_audit_log):
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "mcp-server.name" . }}
