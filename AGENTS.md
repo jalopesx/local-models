@@ -1,3 +1,7 @@
+# Scope
+
+This repository stores a closed architecture of a LLM running local without exposing any information to the internet.
+
 # Repository Guidelines
 
 ## Repository Organization
@@ -23,17 +27,22 @@
 - Java formatting is enforced by Spotless with the Eclipse formatter profile `eclipse-formatter.xml` (4-space indent, lines wrapped only above 200 columns, manual line wraps and comments left as written). VS Code uses the same profile through `java.format.settings.url` in `.vscode/settings.json` and formats on save. `spotless:check` runs in the `validate` phase, so any build fails on unformatted Java code:
 - Run from the repository root.
 
-## Configuration
-
-- To be defined
-
-
-## Architecture 
-
-- To be defined
-
 ## Code Standards & Coding Style & Naming Conventions
 
+### C# Coding Standards
+- Class and Method names should always be in Pascal Case
+- Method argument and Local variables should always be in Camel Case  
+- Avoid the use of underscore while naming identifiers  
+- Avoid the use of System data types and prefer using the Predefined data types.  
+- Always prefix an interface with letter I.  
+- For better code indentation and readability always align the curly braces vertically.  
+- Always use the using keyword when working with disposable types. It automatically disposes the object when program flow leaves the scope. 
+- Always declare the variables as close as possible to their use.  
+- Always declare the properties as private so as to achieve Encapsulation and ensure data hiding
+- Always separate the methods, different sections of program by one space. 
+- Constants should always be declared in UPPER_CASE.  
+
+### JAVA Coding Standards
 - Java standard conventions: classes `CamelCase`, methods `camelCase`, fields `_camelCase`, constants `UPPER_SNAKE`. Indent with 4 spaces, UTF‑8, LF endings.
 - get and set members use standard conventions. a private/protected field named `_name` will have a getter named `getName` and a setter `setName` 
 - Java standard conventions exceptions: serialVersionUID and other specific fields names that are pre-defined by default / best practicies
@@ -60,9 +69,10 @@
 
 - Each document should be kept on a distinct folder inside documentation folder
 - Documentation must be written in markdown language. External resources of the markdown file (ex: images), should be kept on a named `resources` folder inside the document directory
-- The manuals must be written in **Portuguese**, remaining documents in **English**
+- The manuals must be written in **Portuguese** and **English**, remaining documents only in **English**
 - Each markdown document should identify the language on the name. Example `requirements-usability-en-GB.md` means that the document is written in *English*
-- Manuals (`docs/manuals/manual-*`) are written in Portuguese as `<name>-pt-PT.md`. Their English (`<name>-en-GB.md`) and Spanish (`<name>-es-ES.md`).
+- Manuals (`docs/manuals/manual-*`) are written in Portuguese as `<name>-pt-PT.md`, and English as `<name>-en-GB.md` .
+- A k8s deployment manual must be kept update and accurate on: `docs\dev\k8s-deployment`
 - The 1st page of each document must be the cover page. The cover page must include:
     - The document name ( End User Manual, Game Structure Manual, etc...)
     - The product logo: `docs\logos\logo-brainplaysolutions.png`
@@ -83,7 +93,32 @@
 
 # Requirements
 
-## Usability Requirements
+## Funtional Requirements
 
-- To be defined
+- The model can only execute operations thru the mcp-server
+- the model can search the internet (thru the mcp-server)
+- No information should be exposed to the internet
+- Memory & indexing of available documents should be stored on a vector database
+- All MCP actions should be logged
+- All interactions with the web-server 
+
+## Web Server Requirements
+
+- Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
+- All styles must be exposed, consistent and reusable on CSS files.
+- Front End language is english: `en-GB`
+
+# Configuration
+
+- Server Configuration files should folow standard formats: `.yaml` or `.properties` files.
+  
+
+# Architecture 
+
+- All servers should be installed using a standard Kubernetes architecture
+- 1 MCP Server - Implementing all the actions that may be executed by the LLM
+- 1 LLM Server - The LLM. Currently: Qwen3-14B-AWQ 
+- 1 Web Server - a Simple Web Server, used by the end user to interact with the LLM 
+- 1 Vector Database Server
+
 
