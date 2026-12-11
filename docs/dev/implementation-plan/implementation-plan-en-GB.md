@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11)
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete
 
 <div style="page-break-after: always;"></div>
 
@@ -168,6 +168,8 @@ Tests (Python `unittest`):
 - **Housekeeping:** old audit records are deleted.
 
 Acceptance: from an MCP client, an administrator token can upload a document and `search_knowledge` finds it. A `user` token cannot upload. Every call appears in the audit log.
+
+Done (one branch, `mcp-server_cc`, for P4a, P4b and P4c): package `src/python/mcp-server/mcp_server/`, image `mcp-server:2.0` (Python 3.12, Tesseract `por+eng`), ConfigMap `mcp-server-config`. Unit tests `src/python/test_mcp_*.py` (fakes for the database and the embedding-server). Integration test `src/python/itest_mcp_server.py`: real database and auth-server, users signed in with the authorisation code flow of the web-server client; covers the acceptance above, OCR, search by theme, a document in error, audit and housekeeping. In the cluster: keys read from the auth-server, a document embedded by the real `bge-m3` and found by search. Changes from the plan: the housekeeping runs at a fixed daily time (`housekeeping.daily-at`) instead of a cron expression; the number of pages read per message is a `web-server` setting, because only the `web-server` sees the messages.
 
 ### P5 — `web-server` back end
 

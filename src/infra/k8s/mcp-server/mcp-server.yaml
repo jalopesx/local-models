@@ -1,6 +1,7 @@
-# mcp-server: Flask tool server, reachable only inside the cluster (ClusterIP).
-# llm-server reaches it at http://mcp-server.local-models.svc.cluster.local:5000
-# Image is built locally into Docker Desktop: src/infra/docker/deploy.bat
+# mcp-server: MCP tools for the LLM (/mcp) and the knowledge-base administration API (/admin/api),
+# reachable only inside the cluster (ClusterIP): http://mcp-server.local-models.svc.cluster.local:5000
+# Every request carries the user's access token (auth-server). Image built locally into Docker
+# Desktop: src/infra/docker/deploy.bat (mcp-server:2.0). Configuration: ConfigMap mcp-server-config.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,6 +12,9 @@ metadata:
     app.kubernetes.io/part-of: local-models
 spec:
   replicas: 1
+  # One replica: the ingestion worker and the housekeeping run inside it.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: mcp-server
@@ -20,41 +24,60 @@ spec:
         app.kubernetes.io/name: mcp-server
         app.kubernetes.io/part-of: local-models
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
       containers:
         - name: mcp-server
-          image: mcp-server:1.0
+          image: mcp-server:2.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 5000
           env:
-            - name: CODE_FOLDER
-              value: /app/code_folder
-            - name: MCP_HOST
-              value: "0.0.0.0"
-            - name: MCP_PORT
-              value: "5000"
+            - name: MCP_CONFIG
+              value: /app/config/config.yaml
+            - name: KNOWLEDGE_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vector-db-mcp
+                  key: password
           volumeMounts:
+            - name: config
+              mountPath: /app/config
+              readOnly: true
             - name: code-folder
               mountPath: /app/code_folder
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: http
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health
               port: http
-            initialDelaySeconds: 10
-            periodSeconds: 20
+            periodSeconds: 30
           resources:
             requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
+              cpu: 250m
               memory: 512Mi
+            limits:
+              memory: 2Gi
       volumes:
+        - name: config
+          configMap:
+            name: mcp-server-config
         - name: code-folder
           hostPath:
             # Docker Desktop exposes the Windows C: drive at /run/desktop/mnt/host/c
