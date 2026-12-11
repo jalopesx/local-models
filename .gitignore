@@ -23,5 +23,9 @@
 hs_err_pid*
 replay_pid*
 
-# Target directory
+# Build output
 target/
+
+# Python
+__pycache__/
+*.pyc

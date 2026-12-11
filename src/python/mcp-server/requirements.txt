@@ -1,0 +1,4 @@
+openai
+Flask==2.0.1
+# Flask 2.0.x breaks with Werkzeug 3.x (ImportError on url_quote); pin a compatible version.
+Werkzeug==2.0.3

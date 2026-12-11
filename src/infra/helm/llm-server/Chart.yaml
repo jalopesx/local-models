@@ -1,0 +1,6 @@
+apiVersion: v2
+name: llm-server
+description: vLLM OpenAI-compatible server (Qwen3-14B-AWQ) on the local GPU
+type: application
+version: 0.1.0
+appVersion: "latest"

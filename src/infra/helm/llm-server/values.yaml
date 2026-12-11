@@ -1,0 +1,51 @@
+image:
+  repository: vllm/vllm-openai
+  tag: latest
+  pullPolicy: IfNotPresent
+
+model: Qwen/Qwen3-14B-AWQ
+
+containerPort: 8000
+
+# Same flags as src/bin/run-Qwen3-14B-AWQ.ps1
+vllmArgs:
+  - --max-model-len=8192
+  - --max-num-seqs=1
+  - --gpu-memory-utilization=0.80
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser=hermes
+  - --reasoning-parser=deepseek_r1
+
+service:
+  # Docker Desktop maps a LoadBalancer to localhost -> http://localhost:8987
+  type: LoadBalancer
+  port: 8987
+
+mcpServer:
+  # ClusterIP service of the mcp-server chart
+  url: http://mcp-server.local-models.svc.cluster.local:5000
+
+huggingface:
+  cache:
+    # Windows %USERPROFILE%\.cache\huggingface as seen by Docker Desktop
+    hostPath: /run/desktop/mnt/host/c/Users/jalop/.cache/huggingface
+    mountPath: /root/.cache/huggingface
+  # Optional secret with key "token" (only for gated models):
+  #   kubectl -n local-models create secret generic hf-token --from-literal=token=<token>
+  tokenSecret: hf-token
+
+# Replaces docker's --ipc=host
+shmSize: 4Gi
+
+gpu:
+  count: 1
+
+# First start downloads the model: startup probe allows periodSeconds * failureThreshold
+startupProbe:
+  periodSeconds: 10
+  failureThreshold: 180
+
+extraEnv: []
+
+resources: {}
