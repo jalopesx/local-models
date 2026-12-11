@@ -68,6 +68,56 @@ class McpServerAppTest(unittest.TestCase):
         self.assertTrue(denied["result"].startswith("denied"))
         self.assertEqual(200, http("GET", self.base + "/health")[0])
 
+    def test_every_authenticated_mcp_protocol_request_is_audited(self):
+        first = len(self.audit.records)
+        status, initialized = mcp_call(self.base, self.user, "initialize", {
+            "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "audit-test", "version": "1"}})
+        self.assertEqual(200, status, initialized)
+        self.assertEqual(200, mcp_call(self.base, self.user, "tools/list")[0])
+        self.assertFalse(self.call("list_files", {})[0])
+        self.assertTrue(self.call("read_file", {"filename": "missing.txt"})[0])
+        self.assertEqual(200, mcp_call(self.base, self.user, "tools/call", {})[0])
+        self.assertEqual(200, mcp_call(self.base, self.user, "unknown/method")[0])
+
+        requests = [record for record in self.audit.records[first:] if record["action"].startswith("request ")]
+        self.assertEqual(["request initialize", "request tools/list", "request tools/call", "request tools/call",
+                          "request tools/call", "request unknown/method"], [record["action"] for record in requests])
+        self.assertTrue(all(record["user"] == "alice" for record in requests))
+        self.assertEqual("ok", requests[0]["result"])
+        self.assertEqual("list_files", requests[2]["parameters"]["tool"])
+        self.assertEqual("ok", requests[2]["result"])
+        self.assertEqual("error: tool call failed", requests[3]["result"])
+        self.assertTrue(requests[4]["result"].startswith("error -32602"), requests[4])
+        self.assertTrue(requests[5]["result"].startswith("error -32601"), requests[5])
+
+    def raw_mcp(self, body):
+        return http("POST", self.base + "/mcp/", self.user, body, {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"})
+
+    def last_request_audit(self, first):
+        return [record for record in self.audit.records[first:] if record["action"].startswith("request ")][-1]
+
+    def test_client_controlled_fields_of_the_request_audit_are_bounded(self):
+        first = len(self.audit.records)
+        self.raw_mcp({"jsonrpc": "2.0", "id": ["x"] * 10000, "method": "m" * 100000, "params": {}})
+        record = self.last_request_audit(first)
+        self.assertLess(len(record["action"]), 300)
+        self.assertEqual("<invalid>", record["parameters"]["request_id"])
+        self.assertLess(len(record["result"]), 300)
+
+        first = len(self.audit.records)
+        self.raw_mcp({"jsonrpc": "2.0", "id": "i" * 100000, "method": "tools/call", "params": {"name": "t" * 100000, "arguments": {}}})
+        record = self.last_request_audit(first)
+        self.assertLess(len(record["parameters"]["request_id"]), 300)
+        self.assertLess(len(record["parameters"]["tool"]), 300)
+
+    def test_deeply_nested_request_is_still_audited(self):
+        first = len(self.audit.records)
+        status = self.raw_mcp(b"[" * 200000 + b"]" * 200000)[0]
+        self.assertGreaterEqual(status, 400)
+        record = self.last_request_audit(first)
+        self.assertEqual("request <invalid>", record["action"])
+        self.assertEqual(200, mcp_call(self.base, self.user, "tools/list")[0])
+
     def test_code_folder_tools_and_audit(self):
         error, result = self.call("write_file", {"filename": "notes/todo.md", "content": "# To do\n"})
         self.assertFalse(error, result)

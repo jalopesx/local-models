@@ -161,7 +161,8 @@ def http(method, url, token=None, body=None, headers=None):
         with opener.open(request, timeout=60) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read()
+        with error:
+            status, raw = error.code, error.read()
     text = raw.decode("utf-8", errors="replace")
     try:
         return status, json.loads(text) if text else None
