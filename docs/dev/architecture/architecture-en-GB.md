@@ -5,9 +5,9 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.7 (draft for review)
+**Version:** 0.8 (draft for review)
 **Date:** 2026-12-11
-**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2)
+**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3)
 
 <div style="page-break-after: always;"></div>
 
@@ -206,14 +206,14 @@ pgvector is not a *trusted* extension: only a superuser can create it. The init 
 
 ### 5.6 `auth-server`
 
-Keycloak, using the `keycloak` database. The realm `local-models` is imported at start-up from a versioned JSON file, containing:
+Keycloak 26.6.3, using the `keycloak` database. The `auth-server` image (`src/infra/docker/auth-server/`) adds the BrainPlay login theme and the realm file `config/auth-server/realm-local-models.json` to the official image; the realm is imported on the first start only (an existing realm is never overwritten). It contains:
 
 - Realm roles `user` and `administrator` (`administrator` is a composite that includes `user`).
 - Client `web-server` (confidential, authorisation code + PKCE, redirect URI of the `web-server`).
 - Password policy, brute-force protection, and event storage with an expiration of 30 days (aligned with the audit retention).
 - The **first administrator** account. Its user name and temporary password are not in the file: they are placeholders filled from environment variables bound to a Kubernetes Secret created at installation. The password must be changed at first login.
 
-Keycloak is exposed to the browser for the login pages only; its administration console is restricted (section 9.2). Keycloak makes no outbound internet calls.
+Keycloak is exposed to the browser at `http://localhost:8180` (`LoadBalancer`). The token issuer is `http://localhost:8180/realms/local-models`; pods reach Keycloak at `http://auth-server.local-models.svc.cluster.local:8180`, and the backchannel endpoints (token, keys) then use that internal address (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`). The `administrator` role includes the `realm-management` roles to manage users, so administrators manage users in the realm administration console; no master-realm administrator exists. New users get the `user` role by default. The temporary password of the first administrator must satisfy the password policy, otherwise Keycloak refuses the import and does not start. Keycloak makes no outbound internet calls.
 
 ## 6. Main Flows
 
@@ -442,7 +442,7 @@ Secrets: database passwords (one Secret for the `restore` user, mounted only in 
 | `auth-server` | `LoadBalancer` (localhost) | The PC's browser (login pages); admin console allowed only from `localhost` |
 | `llm-server`, `mcp-server`, `embedding-server`, `vector-db-server` | `ClusterIP` | Inside the cluster only (`kubectl port-forward` for development) |
 
-Docker Desktop binds `LoadBalancer` services to `localhost`, so nothing is published on the local network unless explicitly configured.
+**Open point (found in phase P3):** Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile. On a PC whose network is classified as *Public*, the `auth-server` (and later the `web-server`) can be reached from the local network. Possible measures: a Windows Firewall rule that blocks inbound connections to these ports (block rules take precedence over allow rules), or `ClusterIP` services reached through `kubectl port-forward`, which listens on `127.0.0.1` only.
 
 ### 9.3 Network policies
 
@@ -544,6 +544,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D16 | Network policies are kept in the repository but not enforced on the development PC: Calico cannot run on Docker Desktop (spike S1) |
 | D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
 | D18 | PostgreSQL 18 + pgvector 1.0.0; a `template_vector` template database lets the non-superuser `restore` user recreate `knowledge` with the `vector` extension (phase P1) |
+| D19 | `auth-server` image with the realm and the BrainPlay theme baked in; realm imported on the first start only; no master-realm administrator; administrators manage users in the realm console (phase P3) |
 
 ## 14. Open Questions
 

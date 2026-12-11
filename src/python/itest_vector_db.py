@@ -38,13 +38,18 @@ class VectorDbInitTest(unittest.TestCase):
         env = ["-e", "POSTGRES_PASSWORD=" + secrets.token_urlsafe(24)]
         for user, password in cls.passwords.items():
             env += ["-e", "{}_DB_PASSWORD={}".format(user.upper(), password)]
-        subprocess.run(
-            ["docker", "run", "-d", "--name", cls.name, *env,
-             "-v", os.path.join(CONFIG, "initdb") + ":/docker-entrypoint-initdb.d:ro",
-             "-v", os.path.join(CONFIG, "pg_hba.conf") + ":/etc/postgresql/hba/pg_hba.conf:ro",
-             IMAGE, "-c", "hba_file=/etc/postgresql/hba/pg_hba.conf"],
-            check=True, capture_output=True)
-        cls.wait_until_ready()
+        try:
+            subprocess.run(
+                ["docker", "run", "-d", "--name", cls.name, *env,
+                 "-v", os.path.join(CONFIG, "initdb") + ":/docker-entrypoint-initdb.d:ro",
+                 "-v", os.path.join(CONFIG, "pg_hba.conf") + ":/etc/postgresql/hba/pg_hba.conf:ro",
+                 IMAGE, "-c", "hba_file=/etc/postgresql/hba/pg_hba.conf"],
+                check=True, capture_output=True)
+            cls.wait_until_ready()
+        except BaseException:
+            # tearDownClass does not run when setUpClass fails: remove the containers here.
+            cls.tearDownClass()
+            raise
 
     @classmethod
     def tearDownClass(cls):

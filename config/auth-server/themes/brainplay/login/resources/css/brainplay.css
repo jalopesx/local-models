@@ -1,0 +1,89 @@
+/*
+ * BrainPlay Solutions login theme (light "Intelligence in Depth" direction).
+ * Colours and fonts from docs/dev/usability/brainplay-solutions-visual-style.md.
+ * No web fonts are downloaded: the system works without internet, so the font stacks
+ * fall back to fonts installed on the PC.
+ */
+:root {
+  --bp-graphite: #2B2B2B;
+  --bp-stone: #C7C1B6;
+  --bp-red: #D14233;
+  --bp-red-dark: #B3372A;
+  --bp-gold: #F5B800;
+  --bp-ivory: #F6EFE3;
+  --bp-white: #FFFDF9;
+  --bp-slate: #68645E;
+  --bp-border: #DED8CF;
+  --bp-font: Inter, Aptos, Arial, sans-serif;
+  --bp-font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --pf-v5-global--FontFamily--text: var(--bp-font);
+  --pf-v5-global--FontFamily--heading: var(--bp-font);
+  --pf-v5-global--primary-color--100: var(--bp-red);
+  --pf-v5-global--primary-color--200: var(--bp-red-dark);
+  --pf-v5-global--link--Color: var(--bp-red);
+  --pf-v5-global--link--Color--hover: var(--bp-red-dark);
+  --pf-v5-global--Color--100: var(--bp-graphite);
+  --pf-v5-global--Color--200: var(--bp-slate);
+  --pf-v5-global--BorderColor--100: var(--bp-border);
+}
+
+body#keycloak-bg,
+.pf-v5-c-login {
+  background: var(--bp-ivory);
+  background-image: none;
+  color: var(--bp-graphite);
+  font-family: var(--bp-font);
+}
+
+/* Logo instead of the realm name. */
+#kc-header-wrapper {
+  width: 280px;
+  height: 96px;
+  margin: 0 auto;
+  background: url("../img/logo-brainplaysolutions.png") center / contain no-repeat;
+  color: transparent;
+  font-size: 0;
+}
+
+.pf-v5-c-login__main {
+  background: var(--bp-white);
+  border: 1px solid var(--bp-border);
+  border-top: 3px solid var(--bp-red);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(43, 43, 43, 0.08);
+}
+
+.pf-v5-c-login__main-header .pf-v5-c-title {
+  color: var(--bp-graphite);
+  font-weight: 600;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--after--BorderBottomColor: var(--bp-stone);
+  --pf-v5-c-form-control--hover--after--BorderBottomColor: var(--bp-red);
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--bp-red);
+  background: var(--bp-white);
+}
+
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--bp-red);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--bp-red-dark);
+  --pf-v5-c-button--m-primary--focus--BackgroundColor: var(--bp-red-dark);
+  --pf-v5-c-button--m-primary--active--BackgroundColor: var(--bp-red-dark);
+  font-weight: 600;
+}
+
+/* The single golden signal line under the card. */
+.pf-v5-c-login__main::after {
+  content: "";
+  display: block;
+  height: 2px;
+  margin: 0 24px 16px;
+  background: linear-gradient(90deg, transparent, var(--bp-gold), transparent);
+}
+
+.pf-v5-c-helper-text__item.pf-m-error,
+.kc-feedback-text {
+  color: var(--bp-red-dark);
+}

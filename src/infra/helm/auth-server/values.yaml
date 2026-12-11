@@ -1,0 +1,38 @@
+image:
+  # Built locally into Docker Desktop with src/infra/docker/deploy.bat
+  repository: auth-server
+  tag: "1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  # Docker Desktop publishes a LoadBalancer on the PC: http://localhost:8180
+  type: LoadBalancer
+  port: 8180
+
+# Public address of Keycloak, used in the browser and as the token issuer.
+hostname: http://localhost:8180
+
+# Address of the web-server in the browser: redirect URIs of the web-server client.
+webServerUrl: http://localhost:8080
+
+database:
+  url: jdbc:postgresql://vector-db-server.local-models.svc.cluster.local:5432/keycloak
+  username: keycloak
+  # Secret created by src/bin/create-vector-db-secrets.ps1 (key "password").
+  passwordSecret: vector-db-keycloak
+
+# Secrets created by src/bin/create-auth-server-secrets.ps1.
+secrets:
+  webClient: auth-server-web-client        # key "secret"
+  firstAdmin: auth-server-first-admin      # keys "username" and "password"
+
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 60
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1536Mi

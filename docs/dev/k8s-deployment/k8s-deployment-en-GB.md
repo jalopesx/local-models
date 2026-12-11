@@ -1,12 +1,13 @@
 # Kubernetes Deployment (Docker Desktop)
 
-Four services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
+Five services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
 
 | Service | Image | Kubernetes Service | Address |
 |---|---|---|---|
 | `llm-server` | `vllm/vllm-openai:v0.34.0` (Qwen/Qwen3-14B-AWQ, GPU) | `ClusterIP` 8000 | `http://llm-server.local-models.svc.cluster.local:8000/v1` (inside the cluster only; from the PC with `kubectl port-forward`) |
 | `embedding-server` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1` (BAAI/bge-m3, CPU) | `ClusterIP` 8080 | `http://embedding-server.local-models.svc.cluster.local:8080` (inside the cluster only) |
 | `mcp-server` | `mcp-server:1.0` (built locally) | `ClusterIP` 5000 | `http://mcp-server.local-models.svc.cluster.local:5000` (inside the cluster only) |
+| `auth-server` | `auth-server:1.0` (built locally: Keycloak 26.6.3, realm `local-models`, BrainPlay login theme) | `LoadBalancer` 8180 → 8080 | `http://localhost:8180` (browser); `http://auth-server.local-models.svc.cluster.local:8180` (inside the cluster) |
 | `vector-db-server` | `pgvector/pgvector:1.0.0-pg18-trixie` (PostgreSQL 18 + pgvector) | `ClusterIP` 5432 | `vector-db-server.local-models.svc.cluster.local:5432` (inside the cluster only) |
 
 The `llm-server` pod gets the mcp-server address in the `MCP_SERVER_URL` environment variable.
@@ -20,12 +21,13 @@ Volumes (Docker Desktop exposes `C:` at `/run/desktop/mnt/host/c`):
 
 Files:
 
-- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/embedding-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
-- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/embedding-server/`, `src/infra/helm/llm-server/`
+- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/auth-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/embedding-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
+- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/auth-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/embedding-server/`, `src/infra/helm/llm-server/`
 - Model preload: `src/bin/preload-models.ps1`; smoke test: `src/bin/smoke-test-models.ps1`
 - Database initialisation: `config/vector-db-server/` (`initdb/10-databases.sh`, `pg_hba.conf`). The raw manifests and the Helm chart each keep a copy in their `files/` folder; after changing a file in `config/`, copy it to both (the tests fail while they differ).
 - Deploy scripts (all services): `src/infra/k8s/deploy.bat`, `src/infra/helm/deploy.bat`
-- Image build: `src/infra/docker/deploy.bat` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`)
+- Image build: `src/infra/docker/deploy.bat` builds `mcp-server:1.0` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`) and `auth-server:1.0` (Dockerfile in `src/infra/docker/auth-server/`, build contexts `auth-config` = `config/auth-server` and `logos` = `docs/logos`)
+- Keycloak realm and login theme: `config/auth-server/` (`realm-local-models.json`, `themes/brainplay/`), baked into the `auth-server` image
 
 ## Prerequisites
 
@@ -42,7 +44,7 @@ Files:
    Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
 
    **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
-4. Build the mcp-server image into Docker Desktop's image store (the cluster uses it with `imagePullPolicy: IfNotPresent`):
+4. Build the mcp-server and auth-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`):
 
    ```powershell
    .\src\infra\docker\deploy.bat
@@ -55,6 +57,12 @@ Files:
    ```
 
    The script creates the namespace if needed and never changes an existing Secret.
+
+   Then the auth-server Secrets: `auth-server-web-client` (key `secret`, the web-server client secret) and `auth-server-first-admin` (keys `username` and `password`, the first administrator with a temporary password that always satisfies the realm password policy):
+
+   ```powershell
+   .\src\bin\create-auth-server-secrets.ps1 -AdminUsername admin
+   ```
 
 6. Model files and images (the only step that needs the internet; run it once, and again only to change a model or an image):
 
@@ -71,6 +79,7 @@ Stop the `docker run` from `src/bin/run-Qwen3-14B-AWQ.ps1` first: it holds the G
 ```powershell
 kubectl apply -k src/infra/k8s/namespace
 kubectl apply -k src/infra/k8s/vector-db-server
+kubectl apply -k src/infra/k8s/auth-server
 kubectl apply -k src/infra/k8s/mcp-server
 kubectl apply -k src/infra/k8s/embedding-server
 kubectl apply -k src/infra/k8s/llm-server
@@ -78,7 +87,7 @@ kubectl apply -k src/infra/k8s/llm-server
 
 The namespace has its own folder (`src/infra/k8s/namespace/`), so removing a service never removes the namespace.
 
-Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/embedding-server`, `kubectl delete -k src/infra/k8s/mcp-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
+Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/embedding-server`, `kubectl delete -k src/infra/k8s/mcp-server`, `kubectl delete -k src/infra/k8s/auth-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
 
 > **Warning:** `kubectl delete -k src/infra/k8s/namespace` (or `kubectl delete namespace local-models`) deletes **everything** in the namespace: all services, the Secrets with the database passwords and the database volume with all its data. It cannot be undone. Use it only to erase the whole installation.
 
@@ -86,12 +95,13 @@ Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete 
 
 ```powershell
 helm upgrade --install vector-db-server src/infra/helm/vector-db-server -n local-models --create-namespace
+helm upgrade --install auth-server src/infra/helm/auth-server -n local-models
 helm upgrade --install mcp-server src/infra/helm/mcp-server -n local-models
 helm upgrade --install embedding-server src/infra/helm/embedding-server -n local-models
 helm upgrade --install llm-server src/infra/helm/llm-server -n local-models
 ```
 
-Remove: `helm uninstall llm-server -n local-models`, `helm uninstall embedding-server -n local-models`, `helm uninstall mcp-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
+Remove: `helm uninstall llm-server -n local-models`, `helm uninstall embedding-server -n local-models`, `helm uninstall mcp-server -n local-models`, `helm uninstall auth-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
 Use one method or the other, not both: they create the same objects.
 
 ## Check
@@ -123,6 +133,26 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
   ```
 
 - **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` starts a disposable container with `config/vector-db-server` and checks every user's access rules (needs Docker).
+
+## auth-server
+
+- **Addresses:**
+  - login pages and the user's account: `http://localhost:8180/realms/local-models/account`;
+  - user management for administrators (realm administration console): `http://localhost:8180/admin/local-models/console/`;
+  - token issuer (used by the web-server and the mcp-server to validate tokens): `http://localhost:8180/realms/local-models`. Pods call Keycloak at `http://auth-server.local-models.svc.cluster.local:8180`; the token and key endpoints then use that internal address, while the issuer stays the same (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`).
+- **First sign-in:** the first administrator signs in with the user name and the temporary password from the Secret, and must choose a new password at once. Show them with:
+
+  ```powershell
+  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n local-models get secret auth-server-first-admin -o jsonpath='{.data.username}')))
+  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((kubectl -n local-models get secret auth-server-first-admin -o jsonpath='{.data.password}')))
+  ```
+
+- **Users:** administrators create users in the realm administration console (*Users → Add user*, then *Credentials → Set password* with *Temporary* on). Every new user gets the `user` role; give the `administrator` role in *Role mapping*.
+- **Realm import on the first start only:** the realm, the client secret and the first administrator are read from the image and the Secrets only when the `keycloak` database is empty. Changing a Secret later changes nothing in Keycloak; change the value in the console instead (for the client secret: *Clients → web-server → Credentials*, then update the Secret for the web-server).
+- **Master realm:** no master administrator is created, so the master administration console cannot be used. To recover access in an emergency, create a temporary one with `kubectl -n local-models exec -it deploy/auth-server -- /opt/keycloak/bin/kc.sh bootstrap-admin user --optimized` (and delete it afterwards).
+- **Password policy:** at least 12 characters, with upper case, lower case and digits, different from the user name and from the last 3 passwords. After 5 failed sign-ins the account is locked for 1 to 15 minutes. Login and administration events are kept for 30 days.
+- **Exposure (open point):** Docker Desktop publishes the `LoadBalancer` port 8180 on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's own Windows Firewall rule allows inbound connections on the *Public* profile. On a PC whose network is classified as *Public*, the login pages can therefore be reached from the local network. See the architecture document, section 9.2.
+- **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` builds the image and checks the realm import, the theme, and the first sign-in flow (password change, then creating a user) in disposable containers.
 
 ## llm-server and embedding-server
 

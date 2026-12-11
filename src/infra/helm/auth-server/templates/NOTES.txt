@@ -1,0 +1,11 @@
+auth-server (Keycloak) is starting.
+
+Login pages and account:        {{ .Values.hostname }}/realms/local-models/account
+Realm administration (users):   {{ .Values.hostname }}/admin/local-models/console/
+Token issuer:                   {{ .Values.hostname }}/realms/local-models
+Inside the cluster:             http://{{ include "auth-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+First administrator (temporary password, changed at first sign-in):
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.secrets.firstAdmin }} -o jsonpath="{.data.username}"
+  kubectl -n {{ .Release.Namespace }} get secret {{ .Values.secrets.firstAdmin }} -o jsonpath="{.data.password}"
+  (values are base64: decode them, see docs/dev/k8s-deployment)
