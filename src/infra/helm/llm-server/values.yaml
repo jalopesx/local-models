@@ -38,7 +38,15 @@ huggingface:
 shmSize: 4Gi
 
 gpu:
+  # wsl: Docker Desktop on Windows (WSL 2). Kubernetes starts pods with runc, so the NVIDIA device plugin
+  #      finds no GPU (issue #9); the pod mounts the WSL GPU device and driver libraries from the node and
+  #      runs privileged (decision D27).
+  # devicePlugin: a cluster with the NVIDIA device plugin; asks for nvidia.com/gpu, not privileged.
+  mode: wsl
   count: 1
+  wsl:
+    device: /dev/dxg
+    libraries: /usr/lib/wsl
 
 # Loading the preloaded model: startup probe allows periodSeconds * failureThreshold (10 minutes)
 startupProbe:

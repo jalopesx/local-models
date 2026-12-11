@@ -36,16 +36,9 @@ Files:
 1. Docker Desktop → Settings → Kubernetes → *Enable Kubernetes* with the **kubeadm** provisioning method
    (the `/run/desktop/mnt/host/c` paths are for that mode; Docker Desktop's *kind* mode does not see them).
 2. `kubectl config use-context docker-desktop`
-3. GPU in Kubernetes: install the NVIDIA device plugin and check that the node lists `nvidia.com/gpu`:
+3. GPU in Kubernetes: nothing to install. Docker Desktop's Kubernetes starts every pod with `runc`, so neither the NVIDIA device plugin nor Docker's `nvidia` runtime (`"default-runtime": "nvidia"`) can give a pod the GPU (issue #9). The llm-server mounts the GPU of WSL 2 directly from the node instead: the device `/dev/dxg` and the driver libraries `/usr/lib/wsl`, which needs a **privileged** container (decision D27). Requirement: the NVIDIA driver for Windows with WSL support (check with `nvidia-smi` in PowerShell). If an older install added the NVIDIA device plugin (`nvidia-device-plugin-daemonset` in `kube-system`), it is no longer needed: `kubectl delete -f https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.17.0/deployments/static/nvidia-device-plugin.yml`.
 
-   ```powershell
-   kubectl apply -f https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.17.0/deployments/static/nvidia-device-plugin.yml
-   kubectl describe node docker-desktop | Select-String nvidia.com/gpu
-   ```
-
-   Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
-
-   **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
+   On a cluster with the NVIDIA device plugin (not Docker Desktop), install the Helm chart with `--set gpu.mode=devicePlugin`: the pod then asks for `nvidia.com/gpu` and is not privileged.
 4. Build the mcp-server, auth-server and web-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`). The web-server image needs its jar, so build the Java project first (it also builds the React front end with the Node.js installed on the PC, which must be on the `PATH`):
 
    ```powershell
@@ -200,7 +193,6 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 - **Configuration:** the defaults are in the jar (`src/main/resources/application.yaml`); the ConfigMap `web-server-config` (`src/infra/k8s/web-server/files/application.yaml`, copy in the Helm chart's `files/`) overrides them, mounted at `/config/application.yaml`. After a change: apply, then `kubectl -n local-models rollout restart deploy/web-server` (Helm restarts it by itself). Secrets: `vector-db-webapp` (database) and `auth-server-web-client` (OIDC client secret).
 - **Database:** on start, Flyway creates or updates the tables of the `webapp` database (`src/main/resources/db/migration/webapp/`).
 - **Chat:** the web-server calls the llm-server, runs the returned tool calls on the mcp-server with the user's token (at most 5 rounds), and sends the results back. `write_file` (and every tool not marked read-only) waits for the user's confirmation for 10 minutes. `read_url` only opens addresses the user wrote in the conversation (at most 3 pages per message); a blocked address is in the audit log as `read_url blocked`.
-- **Known issue (#9):** the llm-server does not run in Kubernetes yet (no GPU in the cluster), so a chat answers "The model is not available right now". The rest (sign-in, knowledge base, conversations, administration, backups) works.
 - **Audit and housekeeping:** every API request, sign-in, sign-out, chat message, confirmation and backup is in the table `audit_log` of the `webapp` database and in the pod log (logger `audit`). Every day at 03:00 (UTC) conversations and audit records older than 30 days are deleted (`local-models.housekeeping`); an administrator can also run it with `POST /api/admin/housekeeping`. Show the latest records:
 
   ```powershell
@@ -219,6 +211,7 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 
 - **Offline:** both run only from the preloaded files (see Prerequisites, step 6). The images use `imagePullPolicy: IfNotPresent` and fixed versions, so they are not downloaded again either.
 - **Startup:** the llm-server takes about 3 to 5 minutes to load the model and prepare the GPU (startup probe: up to 10 minutes); the embedding-server takes a few seconds.
+- **GPU:** the llm-server uses the GPU of WSL 2 through `/dev/dxg` and `/usr/lib/wsl` (privileged container, see Prerequisites, step 3) and takes about 12.7 GiB of the 16 GiB (`--gpu-memory-utilization=0.80`). Stop any model started with `src/bin/run-Qwen3-14B-AWQ.ps1` first: both cannot fit on the GPU at once. If the pod does not start, `kubectl -n local-models logs deploy/llm-server` shows the reason (for example `Found no NVIDIA driver`: the driver for Windows is missing or Docker Desktop was not restarted after installing it).
 - **Console chat apps** (`src/python/chat_app.py`, `local-models-chat.jar`): the llm-server is `ClusterIP`, so open a port-forward first and keep it running while you chat. The apps keep their default address `localhost:8987`:
 
   ```powershell

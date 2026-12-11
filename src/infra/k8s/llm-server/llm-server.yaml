@@ -4,7 +4,11 @@
 # From the PC (console chat apps): kubectl -n local-models port-forward svc/llm-server 8987:8000
 # Runs offline: the model files are preloaded on the host by src/bin/preload-models.ps1 and
 # HF_HUB_OFFLINE=1 stops any download attempt.
-# Requires the NVIDIA device plugin so the node advertises nvidia.com/gpu.
+# GPU on Docker Desktop (WSL 2): Kubernetes starts pods with runc, so neither the NVIDIA device plugin
+# nor Docker's nvidia runtime can give the pod the GPU (issue #9). The pod mounts the WSL GPU device
+# (/dev/dxg) and the driver libraries (/usr/lib/wsl) from the node instead, which needs a privileged
+# container (decision D27). On a cluster with the NVIDIA device plugin, use the Helm chart with
+# gpu.mode=devicePlugin (nvidia.com/gpu, not privileged).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -52,15 +56,23 @@ spec:
             # Offline: use only the preloaded files, never contact Hugging Face.
             - name: HF_HUB_OFFLINE
               value: "1"
-          resources:
-            limits:
-              nvidia.com/gpu: 1
+            # WSL driver libraries first, then the image's own CUDA libraries.
+            - name: LD_LIBRARY_PATH
+              value: /usr/lib/wsl/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64
+          # Needed to open /dev/dxg: the device is not allowed for unprivileged containers.
+          securityContext:
+            privileged: true
           volumeMounts:
             - name: hf-cache
               mountPath: /root/.cache/huggingface
               readOnly: true
             - name: dshm
               mountPath: /dev/shm
+            - name: wsl-gpu
+              mountPath: /dev/dxg
+            - name: wsl-lib
+              mountPath: /usr/lib/wsl
+              readOnly: true
           # Loading the preloaded model and compiling take a few minutes: allow up to 10 minutes.
           startupProbe:
             httpGet:
@@ -90,6 +102,15 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 4Gi
+        # GPU of WSL 2 (paths inside the Docker Desktop VM, the Kubernetes node).
+        - name: wsl-gpu
+          hostPath:
+            path: /dev/dxg
+            type: CharDevice
+        - name: wsl-lib
+          hostPath:
+            path: /usr/lib/wsl
+            type: Directory
 ---
 apiVersion: v1
 kind: Service
