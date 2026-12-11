@@ -1,6 +1,6 @@
 # Kubernetes Deployment (Docker Desktop)
 
-Five services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
+Six services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
 
 | Service | Image | Kubernetes Service | Address |
 |---|---|---|---|
@@ -9,6 +9,7 @@ Five services in the `local-models` namespace of the Docker Desktop Kubernetes c
 | `mcp-server` | `mcp-server:2.0` (built locally: MCP tools, knowledge-base administration API, Tesseract OCR) | `ClusterIP` 5000 | `http://mcp-server.local-models.svc.cluster.local:5000` (inside the cluster only) |
 | `auth-server` | `auth-server:1.0` (built locally: Keycloak 26.6.3, realm `local-models`, BrainPlay login theme) | `LoadBalancer` 8180 → 8080 | `http://localhost:8180` (browser); `http://auth-server.local-models.svc.cluster.local:8180` (inside the cluster) |
 | `vector-db-server` | `pgvector/pgvector:1.0.0-pg18-trixie` (PostgreSQL 18 + pgvector) | `ClusterIP` 5432 | `vector-db-server.local-models.svc.cluster.local:5432` (inside the cluster only) |
+| `web-server` | `web-server:1.0` (built locally: Spring Boot, chat, knowledge administration, conversations, audit, backups) | `LoadBalancer` 8080 | `http://localhost:8080` (browser) |
 
 The `llm-server` pod gets the mcp-server address in the `MCP_SERVER_URL` environment variable.
 
@@ -18,15 +19,16 @@ Volumes (Docker Desktop exposes `C:` at `/run/desktop/mnt/host/c`):
 - llm-server: `%USERPROFILE%\.cache\huggingface` → `/root/.cache/huggingface` (preloaded model files, read-only)
 - embedding-server: `%USERPROFILE%\.cache\huggingface\hub` → `/data` (preloaded model files, read-only)
 - vector-db-server: persistent volume claim `data-vector-db-server-0` (10 Gi, storage class `hostpath`) → `/var/lib/postgresql`
+- web-server: `C:\work\local-models-backups` → `/backups` (read-only; the backup Jobs write there). Created on the first start.
 
 Files:
 
-- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/auth-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/embedding-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
-- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/auth-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/embedding-server/`, `src/infra/helm/llm-server/`
+- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/auth-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/embedding-server/`, `src/infra/k8s/llm-server/`, `src/infra/k8s/web-server/` (with a `kustomization.yaml` each)
+- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/auth-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/embedding-server/`, `src/infra/helm/llm-server/`, `src/infra/helm/web-server/`
 - Model preload: `src/bin/preload-models.ps1`; smoke test: `src/bin/smoke-test-models.ps1`
 - Database initialisation: `config/vector-db-server/` (`initdb/10-databases.sh`, `pg_hba.conf`). The raw manifests and the Helm chart each keep a copy in their `files/` folder; after changing a file in `config/`, copy it to both (the tests fail while they differ).
 - Deploy scripts (all services): `src/infra/k8s/deploy.bat`, `src/infra/helm/deploy.bat`
-- Image build: `src/infra/docker/deploy.bat` builds `mcp-server:2.0` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`) and `auth-server:1.0` (Dockerfile in `src/infra/docker/auth-server/`, build contexts `auth-config` = `config/auth-server` and `logos` = `docs/logos`)
+- Image build: `src/infra/docker/deploy.bat` builds `mcp-server:2.0` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`) and `auth-server:1.0` (Dockerfile in `src/infra/docker/auth-server/`, build contexts `auth-config` = `config/auth-server` and `logos` = `docs/logos`) and `web-server:1.0` (Dockerfile in `src/infra/docker/web-server/`, build context `web-jar` = `target`: run `mvn verify` first)
 - Keycloak realm and login theme: `config/auth-server/` (`realm-local-models.json`, `themes/brainplay/`), baked into the `auth-server` image
 
 ## Prerequisites
@@ -44,7 +46,11 @@ Files:
    Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
 
    **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
-4. Build the mcp-server and auth-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`):
+4. Build the mcp-server, auth-server and web-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`). The web-server image needs its jar, so build the Java project first:
+
+   ```powershell
+   mvn verify
+   ```
 
    ```powershell
    .\src\infra\docker\deploy.bat
@@ -93,11 +99,12 @@ kubectl apply -k src/infra/k8s/auth-server
 kubectl apply -k src/infra/k8s/mcp-server
 kubectl apply -k src/infra/k8s/embedding-server
 kubectl apply -k src/infra/k8s/llm-server
+kubectl apply -k src/infra/k8s/web-server
 ```
 
 The namespace has its own folder (`src/infra/k8s/namespace/`), so removing a service never removes the namespace.
 
-Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/embedding-server`, `kubectl delete -k src/infra/k8s/mcp-server`, `kubectl delete -k src/infra/k8s/auth-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
+Remove a service: `kubectl delete -k src/infra/k8s/web-server`, `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/embedding-server`, `kubectl delete -k src/infra/k8s/mcp-server`, `kubectl delete -k src/infra/k8s/auth-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
 
 > **Warning:** `kubectl delete -k src/infra/k8s/namespace` (or `kubectl delete namespace local-models`) deletes **everything** in the namespace: all services, the Secrets with the database passwords and the database volume with all its data. It cannot be undone. Use it only to erase the whole installation.
 
@@ -109,9 +116,10 @@ helm upgrade --install auth-server src/infra/helm/auth-server -n local-models
 helm upgrade --install mcp-server src/infra/helm/mcp-server -n local-models
 helm upgrade --install embedding-server src/infra/helm/embedding-server -n local-models
 helm upgrade --install llm-server src/infra/helm/llm-server -n local-models
+helm upgrade --install web-server src/infra/helm/web-server -n local-models
 ```
 
-Remove: `helm uninstall llm-server -n local-models`, `helm uninstall embedding-server -n local-models`, `helm uninstall mcp-server -n local-models`, `helm uninstall auth-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
+Remove: `helm uninstall web-server -n local-models`, `helm uninstall llm-server -n local-models`, `helm uninstall embedding-server -n local-models`, `helm uninstall mcp-server -n local-models`, `helm uninstall auth-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
 Use one method or the other, not both: they create the same objects.
 
 ## Check
@@ -177,6 +185,33 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 - **Password policy:** at least 12 characters, with upper case, lower case and digits, different from the user name and from the last 3 passwords. After 5 failed sign-ins the account is locked for 1 to 15 minutes. Login and administration events are kept for 30 days.
 - **Exposure:** Docker Desktop publishes port 8180 on all network interfaces; the firewall rule of Prerequisites step 7 (`src/bin/block-published-ports.ps1`) keeps it reachable only from this PC. Without that rule, on a network classified as *Public*, the login pages can be reached from the local network.
 - **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` builds the image and checks the realm import, the theme, and the first sign-in flow (password change, then creating a user) in disposable containers.
+
+## web-server
+
+- **Address:** `http://localhost:8080`. Signing in goes to the auth-server login pages and back; the session stays in the web-server (cookie `LMSESSION`, 30 minutes without activity); the browser never gets a token. Health: `/health`.
+- **REST API** (all under `/api`, JSON; changes need the `X-XSRF-TOKEN` header with the value of the `XSRF-TOKEN` cookie):
+  - `GET /api/me`, `GET /api/status` (maintenance mode);
+  - conversations: `GET/POST /api/conversations` (`?all=true`: every user's, administrators only), `GET/PATCH/DELETE /api/conversations/{id}`;
+  - chat: `POST /api/conversations/{id}/messages` with `{"content": "..."}` and `POST /api/confirmations/{id}` with `{"approved": true|false}` answer with a Server-Sent Events stream (`token`, `tool`, `confirmation`, `message`, `error`, `done`);
+  - knowledge base: `/api/knowledge/themes`, `/api/knowledge/documents` (forwarded to the mcp-server administration API with the user's token; reading for every user, changes for administrators);
+  - administration (administrators only): `GET /api/admin/overview`, `GET /api/admin/audit` (`user`, `action`, `from`, `to`, `limit`, `offset`), `POST /api/admin/housekeeping`, backups (below).
+- **Configuration:** the defaults are in the jar (`src/main/resources/application.yaml`); the ConfigMap `web-server-config` (`src/infra/k8s/web-server/files/application.yaml`, copy in the Helm chart's `files/`) overrides them, mounted at `/config/application.yaml`. After a change: apply, then `kubectl -n local-models rollout restart deploy/web-server` (Helm restarts it by itself). Secrets: `vector-db-webapp` (database) and `auth-server-web-client` (OIDC client secret).
+- **Database:** on start, Flyway creates or updates the tables of the `webapp` database (`src/main/resources/db/migration/webapp/`).
+- **Chat:** the web-server calls the llm-server, runs the returned tool calls on the mcp-server with the user's token (at most 5 rounds), and sends the results back. `write_file` (and every tool not marked read-only) waits for the user's confirmation for 10 minutes. `read_url` only opens addresses the user wrote in the conversation (at most 3 pages per message); a blocked address is in the audit log as `read_url blocked`.
+- **Known issue (#9):** the llm-server does not run in Kubernetes yet (no GPU in the cluster), so a chat answers "The model is not available right now". The rest (sign-in, knowledge base, conversations, administration, backups) works.
+- **Audit and housekeeping:** every API request, sign-in, sign-out, chat message, confirmation and backup is in the table `audit_log` of the `webapp` database and in the pod log (logger `audit`). Every day at 03:00 (UTC) conversations and audit records older than 30 days are deleted (`local-models.housekeeping`); an administrator can also run it with `POST /api/admin/housekeeping`. Show the latest records:
+
+  ```powershell
+  kubectl -n local-models exec statefulset/vector-db-server -- psql -U postgres -d webapp -c "select timestamp, user_name, action, target, result from audit_log order by id desc limit 20"
+  ```
+
+- **Backups** (administrators only):
+  - `POST /api/admin/backups` starts a backup: the web-server creates a Kubernetes Job (`pgvector` image, read-only database user `backup`) that writes `knowledge.dump`, `webapp.dump`, `keycloak.dump` and `backup.json` to `C:\work\local-models-backups\backup-<date>-<time>\`. `GET /api/admin/backups` lists them with their status and size; `GET /api/admin/backups/{id}/download` downloads one as a `.zip` (audited).
+  - `POST /api/admin/backups/{id}/restore` with `{"confirmation": "RESTORE"}` restores one: maintenance mode on (every other request gets 503), a safety backup of the current data (`...-safety`), a restore Job (database user `restore`: drops and recreates the three databases and loads the dumps), restart of the `auth-server` and `mcp-server`, maintenance mode off. Progress: `GET /api/admin/restores/current`. **A restore replaces everything**, including users, passwords, conversations and audit logs.
+  - If the safety backup fails, nothing is restored. If the restore Job fails, the web-server stays in maintenance mode: restore the safety backup.
+  - The service account `web-server` may only create Jobs, read their pods' logs and restart the `auth-server` and `mcp-server` Deployments (Role `web-server`).
+  - The backup folder holds all data, including the password hashes of the users: protect it like the database. Jobs are deleted by Kubernetes 24 hours after they end.
+- **Tests:** `mvn verify` runs the JUnit 5 tests (the tool-call loop with a fake llm-server and a fake mcp-server, the `read_url` check, the confirmation flow, the role of every endpoint, and, when Docker runs, the `webapp` database, housekeeping and backup orchestration on a disposable PostgreSQL). `src/python/itest_backup_jobs.py` runs the real backup and restore scripts against a disposable vector-db-server. `src/python/itest_web_server.py` (Docker and `mvn verify` first) starts the whole stack with a scripted fake model and checks, through the REST API only, a chat with knowledge search, a confirmed `write_file`, a blocked address, private conversations and the audit log.
 
 ## llm-server and embedding-server
 

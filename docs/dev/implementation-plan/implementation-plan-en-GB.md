@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete; P5 complete (the chat in the cluster waits for issue #9).
 
 <div style="page-break-after: always;"></div>
 
@@ -207,6 +207,13 @@ Tests (JUnit 5):
 - **Integration:** with disposable PostgreSQL and Keycloak containers.
 
 Acceptance: through the REST API, a user can have a full chat with knowledge search, a confirmed `write_file` and a blocked address that the user did not write.
+
+Done (one branch, `web-server_cc`, instead of the four sub-branches): Spring Boot 4.2.0 in the single Maven module (`org.jalopesx.web`, executable jar `target/local-models-web-server.jar`, image `web-server:1.0`); Java tests moved to JUnit 5. Changes from the plan:
+- **No MCP Java SDK and no JPA:** a small JSON-RPC client and `JdbcClient` (architecture D22).
+- **API paths:** backups under `/api/admin/backups`, the knowledge proxy under `/api/knowledge/**`.
+- **Integration tests:** the `webapp` database tests use Testcontainers (PostgreSQL, skipped without Docker); the Keycloak part is covered by `src/python/itest_web_server.py`, which starts the whole stack with a scripted fake model and runs the acceptance through the REST API only. The backup and restore scripts are tested against a real vector-db-server by `src/python/itest_backup_jobs.py`.
+- **Restore:** maintenance mode starts before the safety backup (architecture D24); Jobs are created with `fieldValidation=Ignore` (D23).
+- **In the cluster:** installed with Helm; the backup Job was run with the `web-server` service account and wrote the three dumps to `C:\work\local-models-backups`; a restore was not run in the cluster (it replaces all data) but is covered by the tests. The chat answers "model not available" until the `llm-server` runs in Kubernetes (issue #9).
 
 ### P6 — `web-server` front end
 

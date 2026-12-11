@@ -135,6 +135,24 @@ jobs:
           --tag local-models/auth-server:${{ github.sha }}
           src/infra/docker
 
+      - name: Set up JDK 26
+        uses: actions/setup-java@v4
+        with:
+          distribution: oracle
+          java-version: "26"
+          cache: maven
+
+      - name: Package web-server jar
+        run: mvn --batch-mode --no-transfer-progress package -DskipTests
+
+      - name: Build web-server image
+        run: >-
+          docker build
+          --build-context web-jar=target
+          --file src/infra/docker/web-server/Dockerfile
+          --tag local-models/web-server:${{ github.sha }}
+          src/infra/docker
+
   ci-gate:
     name: CI gate
     if: always()

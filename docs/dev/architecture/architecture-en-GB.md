@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.9 (draft for review)
+**Version:** 0.10 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3), `mcp-server` (phase P4)
 
@@ -112,9 +112,9 @@ Allowed communication paths (described by the network policies of section 9.3):
 |---|---|
 | `security` | Spring Security OAuth2 **client** against Keycloak (authorisation code flow + PKCE). Session kept on the server (Backend-for-Frontend pattern): the browser only holds an `HttpOnly` session cookie; access and refresh tokens never reach the browser. Maps the Keycloak realm roles `user` and `administrator` to Spring authorities. CSRF protection enabled. |
 | `chat` | Chat orchestration: builds the prompt (system prompt + conversation history), calls the `llm-server`, runs the tool-call loop (section 6.2), streams the answer to the browser with Server-Sent Events, stores the conversation. |
-| `mcp` | MCP client using the official MCP Java SDK (streamable HTTP). Reads `tools/list` at start-up and on demand, converts each MCP tool into an OpenAI-style tool definition, executes `tools/call`. |
-| `knowledge` | Thin proxy for the `mcp-server` administration API (themes, document upload / list / status / removal). Changes restricted to `administrator`. |
-| `conversations` | JPA repositories on the `webapp` database; schema managed with Flyway. A `user` reads only their own conversations; an `administrator` reads all. |
+| `mcp` | MCP client (JSON-RPC 2.0 over streamable HTTP; the `mcp-server` is stateless, so no MCP session is kept). Reads `tools/list` at the start of each chat turn with the user's token, converts each MCP tool into an OpenAI-style tool definition, executes `tools/call`. A small client over the JDK HTTP client instead of the MCP Java SDK: the web-server needs only these two calls (decision D22). |
+| `knowledge` | Thin proxy for the `mcp-server` administration API (themes, document upload / list / status / removal) at `/api/knowledge/**`, with the user's access token. Uploads are streamed to the `mcp-server` without being parsed by the `web-server`. Changes restricted to `administrator`. |
+| `conversations` | Repositories with Spring `JdbcClient` on the `webapp` database; schema managed with Flyway. A `user` reads only their own conversations; an `administrator` reads all of them but cannot write in them. |
 | `audit` | Writes one audit record per interaction (section 9.4). |
 | `housekeeping` | `@Scheduled` task: deletes conversations older than `housekeeping.conversation-retention-days` (default 30) and `webapp` audit records older than `housekeeping.audit-retention-days` (default 30). Schedule and retention are configurable. |
 | `backup` | Backups (`administrator` only): creates a backup or restore Kubernetes Job from a fixed template, follows its status, lists the backups, streams a backup as a download, and puts the application in maintenance mode during a restore (sections 6.5 and 6.6). |
@@ -336,7 +336,7 @@ sequenceDiagram
     participant J as backup Job
     participant P as vector-db-server
     participant H as Host folder
-    B->>W: POST /api/backups
+    B->>W: POST /api/admin/backups
     W->>W: check role administrator, audit, insert backup (status running)
     W->>K: create Job from fixed template
     K->>J: start pod
@@ -344,10 +344,10 @@ sequenceDiagram
     J->>H: write backup-<timestamp>/ (3 dump files)
     W->>K: watch Job status
     W->>W: backup status completed (or failed + message), size
-    B->>W: GET /api/backups (list with status)
+    B->>W: GET /api/admin/backups (list with status)
 ```
 
-- The `web-server` service account has a Kubernetes `Role` that only allows: creating, reading and deleting Jobs in the `local-models` namespace, and restarting (patching) the `auth-server` and `mcp-server` Deployments by name. The Job templates are fixed in the `web-server` configuration; a backup request carries no parameters and a restore request only carries the id of an existing backup, so the user cannot change what the Job runs.
+- The `web-server` service account has a Kubernetes `Role` that only allows: creating, reading and deleting Jobs in the `local-models` namespace, reading their pods' logs, and restarting (patching) the `auth-server` and `mcp-server` Deployments by name. The Job templates are fixed in the `web-server` code (`KubernetesJobsClient`, scripts `src/main/resources/backup/backup.sh` and `restore.sh`); a backup request carries no parameters and a restore request only carries the id of an existing backup, so the user cannot change what the Job runs.
 - The backup Job uses the read-only `backup` database user and writes the dumps (custom format, compressed) to a host folder mounted as a volume (default `C:\work\local-models-backups`).
 - Only one backup or restore can run at a time.
 - **Download:** the backup folder is mounted read-only in the `web-server`. An administrator can download a completed backup as one `.zip` file, streamed by the `web-server` (never fully loaded in memory). Every download is audit-logged.
@@ -361,10 +361,10 @@ sequenceDiagram
     participant K as Kubernetes API
     participant J as restore Job
     participant P as vector-db-server
-    B->>W: POST /api/backups/{id}/restore (confirmation)
+    B->>W: POST /api/admin/backups/{id}/restore (confirmation "RESTORE")
     W->>W: check role administrator, log to stdout
-    W->>K: create backup Job (safety backup of the current state)
     W->>W: maintenance mode ON (all other requests answered with 503)
+    W->>K: create backup Job (safety backup of the current state)
     W->>K: create restore Job (backup id)
     K->>J: start pod
     J->>P: terminate connections, drop and recreate knowledge, webapp, keycloak
@@ -375,7 +375,7 @@ sequenceDiagram
 ```
 
 - The administrator must confirm the restore explicitly (the screen shows the backup date and warns that all current data will be replaced).
-- A **safety backup** of the current state is always taken first; if it fails, the restore does not start.
+- A **safety backup** of the current state is always taken first, after maintenance mode is on (so nothing changes between the safety backup and the restore); if it fails, the restore does not start and maintenance mode ends.
 - During the restore the `web-server` is in maintenance mode: users see a maintenance page and no chat or knowledge operation is accepted.
 - `auth-server` and `mcp-server` are restarted after the restore, so that Keycloak does not keep stale cached data and both reconnect to the recreated databases.
 - The restore replaces **all** data, including users and passwords (the Keycloak database) and the audit logs. The `RESTORE` audit record is therefore written after the restore, and the request is also logged to stdout before it starts.
@@ -400,15 +400,16 @@ Indexes: HNSW index on `chunks.embedding` with cosine distance; `documents(theme
 | Table | Main columns |
 |---|---|
 | `conversations` | `id`, `user_name`, `title`, `created_at`, `last_message_at` |
-| `messages` | `id`, `conversation_id` (`ON DELETE CASCADE`), `role` (`user` / `assistant` / `tool`), `content`, `created_at` |
-| `message_sources` | `id`, `message_id` (`ON DELETE CASCADE`), `document_id`, `document_name`, `theme`, `page`, `score` |
+| `messages` | `id`, `conversation_id` (`ON DELETE CASCADE`), `role` (`user` / `assistant` / `tool`), `content`, `tool_name`, `created_at` |
+| `message_sources` | `id`, `message_id` (`ON DELETE CASCADE`), `kind` (`knowledge` / `web`), `title`, `document_id`, `url`, `theme`, `page`, `section`, `score`, `excerpt` |
+| `pending_confirmations` | `id` (UUID), `conversation_id` (`ON DELETE CASCADE`), `user_name`, `tool_name`, `arguments` (`jsonb`), `state` (`jsonb`: the chat turn to continue), `created_at`, `expires_at` |
 | `audit_log` | `id`, `timestamp`, `user_name`, `profile`, `action`, `target`, `result`, `client_ip` |
 | `backups` | `id`, `kind` (`manual` / `safety`), `requested_by`, `requested_at`, `finished_at`, `status` (`running` / `completed` / `failed`), `folder`, `size_bytes`, `error_message` |
-| `restores` | `id`, `backup_id`, `safety_backup_id`, `requested_by`, `requested_at`, `finished_at`, `status`, `error_message` |
+| `restores` | `id`, `backup_folder`, `safety_folder`, `requested_by`, `requested_at`, `finished_at`, `status`, `error_message` (folders instead of ids: the ids change when the list is rebuilt after a restore) |
 
 The `backups` and `restores` tables are themselves replaced by a restore. After a restore the `web-server` rebuilds the `backups` list from the backup folder (each backup folder contains a small `backup.json` with its metadata), and re-inserts the record of the restore that has just run.
 
-`message_sources` stores the document name as well as its id, so an answer still shows its sources after the document has been removed. Indexes on `conversations(user_name, last_message_at)` and `audit_log(timestamp)`.
+`message_sources` stores the document name (`title`) as well as its id, so an answer still shows its sources after the document has been removed. Indexes on `conversations(user_name, last_message_at)` and `audit_log(timestamp)`.
 
 ## 8. Configuration
 
@@ -416,7 +417,7 @@ All configuration is in standard `.yaml` / `.properties` files, overridden in Ku
 
 | Component | File | Main settings |
 |---|---|---|
-| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `read-url.max-pages-per-message` (3), `chat.confirmation-timeout-minutes` (10), `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
+| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `read-url.max-pages-per-message` (3), `chat.confirmation-timeout-minutes` (10), `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.host-folder`, `backup.database-image`, `backup.job-timeout-minutes`, `backup.restart-deployments`, OIDC browser and internal addresses and client, `webapp` datasource (all under the prefix `local-models`; the Job templates themselves are fixed in the code) |
 | `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `read-url.page-token-budget` (1500), `read-url.timeout-seconds`, `read-url.max-page-size-mb`, `read-url.max-redirects` (5), `ingestion.poll-seconds`, `housekeeping.audit-retention-days` (30), `housekeeping.daily-at` (`03:00`) |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
 | `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
@@ -547,9 +548,6 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D19 | `auth-server` image with the realm and the BrainPlay theme baked in; realm imported on the first start only; no master-realm administrator; administrators manage users in the realm console (phase P3) |
 | D20 | Published ports (8180, 8080) blocked from the network by a Windows Firewall rule (`src/bin/block-published-ports.ps1`), because Docker Desktop publishes `LoadBalancer` services on all interfaces (phase P3) |
 | D21 | `mcp-server` in Python with Starlette and the MCP SDK 2.3.0 (stateless streamable HTTP, JSON answers); JWT validated with the Keycloak keys (issuer, audience `mcp-server`, authorised party `web-server`); schema migrations of its own (`schema_version`); ingestion worker and housekeeping as threads in the single replica; `read_url` checks the address when resolved and again when connected (phase P4) |
-
-## 14. Open Questions
-
-None at this version.
-
-*This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*
+| D22 | `web-server` (P5): Spring Boot 4.2 with `JdbcClient` and Flyway (no JPA); a small MCP client over the JDK HTTP client (only `tools/list` and `tools/call` are needed, the `mcp-server` is stateless); chat answers streamed with `SseEmitter` on virtual threads; the turn waiting for a confirmation is saved as JSON (`pending_confirmations.state`), so it survives until it is answered or expires. | The MCP Java SDK adds a reactive stack for two calls; JPA adds nothing for these simple tables. |
+| D23 | Backup and restore Jobs built by the `web-server` from a fixed template, created with `fieldValidation=Ignore`. | The Kubernetes Java client 28 sends empty lists for fields newer than the Docker Desktop cluster (1.36), which strict validation refuses; the template is typed, so nothing can be misspelled. |
+| D24 | During a restore, maintenance mode starts before the safety backup (not after). | Nothing can change between the safety backup and the restore. |

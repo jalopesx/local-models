@@ -1,8 +1,9 @@
 package org.jalopesx.chat;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -15,9 +16,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,7 +35,7 @@ public class ChatClientTest {
     private final List<JsonNode> _requests = new ArrayList<>();
     private volatile boolean _failChat;
 
-    @Before
+    @BeforeEach
     public void startServer() throws IOException {
         _server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         _server.createContext("/v1/models", exchange -> respond(exchange, 200, "application/json", "{\"object\":\"list\",\"data\":[{\"id\":\"fake/model-1\"}]}"));
@@ -64,7 +65,7 @@ public class ChatClientTest {
         _baseUrl = "http://127.0.0.1:" + _server.getAddress().getPort() + "/v1";
     }
 
-    @After
+    @AfterEach
     public void stopServer() {
         _server.stop(0);
     }
@@ -114,9 +115,9 @@ public class ChatClientTest {
         assertEquals(1, client.getHistory().size());
     }
 
-    @Test(expected = ChatClientException.class)
-    public void unreachableServerRaises() throws Exception {
-        new ChatClient("http://127.0.0.1:1/v1", null, "sys", 0.2);
+    @Test
+    public void unreachableServerRaises() {
+        assertThrows(ChatClientException.class, () -> new ChatClient("http://127.0.0.1:1/v1", null, "sys", 0.2));
     }
 
     @Test

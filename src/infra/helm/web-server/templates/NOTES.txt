@@ -1,0 +1,3 @@
+web-server installed in namespace {{ .Release.Namespace }}.
+Open http://localhost:{{ .Values.service.port }} in the browser (login through the auth-server on http://localhost:8180).
+Backups are written to the host folder {{ .Values.backups.hostPath }}.

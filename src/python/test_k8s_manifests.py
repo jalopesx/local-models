@@ -18,6 +18,8 @@ HELM_DIR = os.path.join(REPO, "src", "infra", "helm")
 VECTOR_DB_CONFIG = os.path.join(REPO, "config", "vector-db-server")
 VECTOR_DB_FILES = {"10-databases.sh": os.path.join("initdb", "10-databases.sh"), "pg_hba.conf": "pg_hba.conf"}
 MCP_CONFIG = os.path.join(REPO, "src", "python", "mcp-server", "config.yaml")
+WEB_CONFIG = os.path.join(K8S_DIR, "web-server", "files", "application.yaml")
+WEB_DEFAULTS = os.path.join(REPO, "src", "main", "resources", "application.yaml")
 NAMESPACE = "local-models"
 
 
@@ -343,6 +345,76 @@ class AuthServerTest(unittest.TestCase):
         self.assertNotIn("@import", css)
 
 
+class WebServerTest(unittest.TestCase):
+
+    def setUp(self):
+        self.web = load("web-server")
+        self.deployment = self.web[("Deployment", "web-server")]
+        self.pod = self.deployment["spec"]["template"]["spec"]
+        with open(WEB_CONFIG, encoding="utf-8") as f:
+            self.config = yaml.safe_load(f)
+
+    def test_published_on_localhost_8080_as_registered_in_the_realm(self):
+        service = self.web[("Service", "web-server")]
+        self.assertEqual("LoadBalancer", service["spec"]["type"])
+        self.assertEqual([8080], [p["port"] for p in service["spec"]["ports"]])
+        with open(os.path.join(REPO, "config", "auth-server", "realm-local-models.json"), encoding="utf-8") as f:
+            realm = json.load(f)
+        client = next(c for c in realm["clients"] if c["clientId"] == "web-server")
+        self.assertEqual(["${WEB_SERVER_URL}/*"], client["redirectUris"])
+        auth_env = {e["name"]: e.get("value") for e in container(load("auth-server")[("Deployment", "auth-server")])["env"]}
+        self.assertEqual("http://localhost:8080", auth_env["WEB_SERVER_URL"])
+
+    def test_secrets_come_only_from_secrets(self):
+        env = {e["name"]: e for e in container(self.deployment)["env"]}
+        self.assertEqual("vector-db-webapp", env["WEBAPP_DB_PASSWORD"]["valueFrom"]["secretKeyRef"]["name"])
+        self.assertEqual("auth-server-web-client", env["WEB_SERVER_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"]["name"])
+        self.assertTrue(all("value" not in e for e in env.values()))
+        text = read_bytes(WEB_CONFIG).decode("utf-8") + read_bytes(WEB_DEFAULTS).decode("utf-8")
+        self.assertNotRegex(text, r"(?im)^\s*(password|client-secret|secret):[ \t]*(?!\$\{)\S")
+
+    def test_role_allows_only_jobs_logs_and_restarting_two_deployments(self):
+        rules = self.web[("Role", "web-server")]["rules"]
+        resources = {(r["apiGroups"][0], res): set(r["verbs"]) for r in rules for res in r["resources"]}
+        self.assertEqual({("batch", "jobs"), ("batch", "jobs/status"), ("", "pods"), ("", "pods/log"), ("apps", "deployments")}, set(resources))
+        self.assertNotIn("update", resources[("apps", "deployments")])
+        deployments = next(r for r in rules if "deployments" in r["resources"])
+        self.assertEqual(["auth-server", "mcp-server"], deployments["resourceNames"])
+        self.assertEqual("auth-server,mcp-server", self.config["local-models"]["backup"]["restart-deployments"])
+        binding = self.web[("RoleBinding", "web-server")]
+        self.assertEqual([{"kind": "ServiceAccount", "name": "web-server", "namespace": NAMESPACE}], binding["subjects"])
+
+    def test_backup_folder_is_the_one_the_jobs_write(self):
+        volume = next(v for v in self.pod["volumes"] if v["name"] == "backups")
+        mount = next(m for m in container(self.deployment)["volumeMounts"] if m["name"] == "backups")
+        backup = self.config["local-models"]["backup"]
+        self.assertEqual(backup["host-folder"], volume["hostPath"]["path"])
+        self.assertEqual(backup["folder"], mount["mountPath"])
+        self.assertTrue(mount["readOnly"], "the web-server only reads the backups")
+        # The jobs use the read-only backup user and the restore user (Java Job template).
+        source = read_bytes(os.path.join(REPO, "src", "java", "org", "jalopesx", "web", "backup", "KubernetesJobsClient.java")).decode("utf-8")
+        self.assertIn('"vector-db-restore" : "vector-db-backup"', source)
+        self.assertIn(load("vector-db-server")[("StatefulSet", "vector-db-server")]["spec"]["template"]["spec"]["containers"][0]["image"],
+                      backup["database-image"])
+
+    def test_points_to_the_cluster_services(self):
+        settings = self.config["local-models"]
+        self.assertEqual("http://localhost:8180/realms/local-models", settings["oidc"]["browser-url"])
+        self.assertEqual("http://auth-server.local-models.svc.cluster.local:8180/realms/local-models", settings["oidc"]["internal-url"])
+        self.assertEqual("http://llm-server.local-models.svc.cluster.local:8000/v1", settings["llm"]["url"])
+        self.assertEqual("http://mcp-server.local-models.svc.cluster.local:5000", settings["mcp"]["url"])
+        self.assertEqual("jdbc:postgresql://vector-db-server.local-models.svc.cluster.local:5432/webapp", self.config["spring"]["datasource"]["url"])
+
+    def test_config_copies_are_identical(self):
+        self.assertEqual(read_bytes(WEB_CONFIG), read_bytes(os.path.join(HELM_DIR, "web-server", "files", "application.yaml")))
+
+    def test_hardened_container(self):
+        security = container(self.deployment)["securityContext"]
+        self.assertFalse(security["allowPrivilegeEscalation"])
+        self.assertTrue(security["readOnlyRootFilesystem"])
+        self.assertTrue(self.pod["securityContext"]["runAsNonRoot"])
+
+
 @unittest.skipIf(shutil.which("helm") is None, "helm is not installed")
 class ServiceHelmChartsTest(unittest.TestCase):
     """The Helm charts of the model servers and the auth-server render the same objects as the raw manifests."""
@@ -353,10 +425,10 @@ class ServiceHelmChartsTest(unittest.TestCase):
         return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(rendered) if d}
 
     def test_same_containers_and_services_as_raw_manifests(self):
-        for chart in ("llm-server", "embedding-server", "auth-server", "mcp-server"):
+        for chart in ("llm-server", "embedding-server", "auth-server", "mcp-server", "web-server"):
             helm = self.render(chart)
             raw = load(chart)
-            generated = {("ConfigMap", "mcp-server-config")} if chart == "mcp-server" else set()  # kustomize configMapGenerator
+            generated = {("ConfigMap", chart + "-config")} if chart in ("mcp-server", "web-server") else set()  # kustomize configMapGenerator
             self.assertEqual(set(raw) | generated, set(helm), chart)
             helm_container = container(helm[("Deployment", chart)])
             raw_container = container(raw[("Deployment", chart)])
@@ -367,6 +439,15 @@ class ServiceHelmChartsTest(unittest.TestCase):
             raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             self.assertEqual(raw_volumes, helm_volumes, chart)
+
+    def test_web_server_rbac_and_config_map(self):
+        helm = self.render("web-server")
+        raw = load("web-server")
+        self.assertEqual(raw[("Role", "web-server")]["rules"], helm[("Role", "web-server")]["rules"])
+        self.assertEqual(raw[("RoleBinding", "web-server")]["roleRef"], helm[("RoleBinding", "web-server")]["roleRef"])
+        self.assertEqual("web-server", helm[("Deployment", "web-server")]["spec"]["template"]["spec"]["serviceAccountName"])
+        content = helm[("ConfigMap", "web-server-config")]["data"]["application.yaml"]
+        self.assertEqual(read_bytes(WEB_CONFIG).decode("utf-8").replace("\r\n", "\n").rstrip("\n"), content.replace("\r\n", "\n"))
 
     def test_mcp_server_config_map_contains_the_config_file(self):
         content = self.render("mcp-server")[("ConfigMap", "mcp-server-config")]["data"]["config.yaml"]

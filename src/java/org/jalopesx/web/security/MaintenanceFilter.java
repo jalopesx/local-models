@@ -1,0 +1,41 @@
+package org.jalopesx.web.security;
+
+import java.io.IOException;
+
+import org.jalopesx.web.backup.MaintenanceMode;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/** During a restore every API request is refused with 503, except the restore status and the current user. */
+public class MaintenanceFilter extends OncePerRequestFilter {
+
+    private final MaintenanceMode _maintenance;
+
+    public MaintenanceFilter(MaintenanceMode maintenance) {
+        _maintenance = maintenance;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
+        String path = request.getRequestURI();
+        if (_maintenance.isActive() && path.startsWith("/api/") && !path.equals("/api/me") && !path.startsWith("/api/admin/restores")
+                && !path.equals("/api/status")) {
+            response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.getWriter().write("{\"error\":\"maintenance\",\"message\":\"A restore is running. The application will be back in a few minutes.\"}");
+            return;
+        }
+        chain.doFilter(request, response);
+    }
+
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return true;
+    }
+}

@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # Fixed name so the Service DNS name is stable: web-server.<namespace>.svc.cluster.local
+  name: {{ include "web-server.name" . }}
+  labels:
+    {{- include "web-server.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # One instance: sessions, the maintenance mode and the running backup are kept in memory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "web-server.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "web-server.labels" . | nindent 8 }}
+      annotations:
+        # Restart the pod when the configuration changes.
+        checksum/config: {{ .Files.Get "files/application.yaml" | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "web-server.name" . }}
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: web-server
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+          env:
+            - name: WEBAPP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.databasePasswordSecret }}
+                  key: password
+            - name: WEB_SERVER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.clientSecretSecret }}
+                  key: secret
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: backups
+              mountPath: /backups
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: web-server-config
+        - name: backups
+          hostPath:
+            path: {{ .Values.backups.hostPath }}
+            type: DirectoryOrCreate
+        - name: tmp
+          emptyDir: {}
