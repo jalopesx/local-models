@@ -188,16 +188,17 @@ export function ChatPage({ conversationId, adminView = false }) {
         if (!Number.isFinite(expiresAt)) {
             return undefined;
         }
-        const timer = window.setTimeout(
-            () =>
-                setPending((current) => {
-                    if (!current || current.id !== pendingId || new Date(current.expiresAt).getTime() > Date.now()) {
-                        return current;
-                    }
-                    return null;
-                }),
-            Math.max(0, expiresAt - Date.now()),
-        );
+        let timer;
+        const expire = () => {
+            const remaining = expiresAt - Date.now();
+            if (remaining > 0) {
+                // Timers may fire slightly early; keep waiting until the server-provided instant is actually reached.
+                timer = window.setTimeout(expire, remaining);
+                return;
+            }
+            setPending((current) => (current && current.id === pendingId ? null : current));
+        };
+        timer = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
         return () => window.clearTimeout(timer);
     }, [pending]);
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App.jsx";
@@ -154,6 +154,15 @@ describe("chat", () => {
 
     it("clears an expired confirmation and enables the composer without reloading", async () => {
         const expiresAt = new Date(Date.now() + 100).toISOString();
+        const nativeSetTimeout = window.setTimeout;
+        let firedEarly = false;
+        const timeoutSpy = vi.spyOn(window, "setTimeout").mockImplementation((callback, delay, ...args) => {
+            if (!firedEarly && delay > 20 && delay <= 100) {
+                firedEarly = true;
+                return nativeSetTimeout(callback, 0, ...args);
+            }
+            return nativeSetTimeout(callback, delay, ...args);
+        });
         const calls = mockFetch({
             ...baseRoutes(),
             "GET /api/conversations/7": {
@@ -161,14 +170,19 @@ describe("chat", () => {
                 pendingConfirmation: { id: "expired-soon", tool: "write_file", arguments: { filename: "tools/export.py", content: "print(1)\n" }, expiresAt },
             },
         });
-        renderApp("/chat/7");
+        try {
+            renderApp("/chat/7");
 
-        expect(await screen.findByText("Waiting for your confirmation")).toBeInTheDocument();
-        expect(screen.getByLabelText("Message")).toBeDisabled();
-        await waitFor(() => expect(screen.queryByText("Waiting for your confirmation")).toBeNull());
-        expect(screen.queryByRole("region", { name: "The assistant wants to write a file" })).toBeNull();
-        expect(screen.getByLabelText("Message")).toBeEnabled();
-        expect(calls.filter((call) => call.path.startsWith("/api/confirmations/"))).toHaveLength(0);
+            expect(await screen.findByText("Waiting for your confirmation")).toBeInTheDocument();
+            expect(screen.getByLabelText("Message")).toBeDisabled();
+            await waitFor(() => expect(screen.queryByText("Waiting for your confirmation")).toBeNull());
+            expect(firedEarly).toBe(true);
+            expect(screen.queryByRole("region", { name: "The assistant wants to write a file" })).toBeNull();
+            expect(screen.getByLabelText("Message")).toBeEnabled();
+            expect(calls.filter((call) => call.path.startsWith("/api/confirmations/"))).toHaveLength(0);
+        } finally {
+            timeoutSpy.mockRestore();
+        }
     });
 
     it("reloads the exact pending file arguments and can reject them", async () => {
