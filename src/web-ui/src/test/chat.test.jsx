@@ -152,6 +152,34 @@ describe("chat", () => {
         expect(screen.getByLabelText("Message")).toBeEnabled();
     });
 
+    it("reloads the exact pending file arguments and can reject them", async () => {
+        const pending = {
+            id: "reloaded",
+            tool: "write_file",
+            arguments: { filename: "tools/exact-name.py", content: "first line\nsecond line\n" },
+            expiresAt: new Date(Date.now() + 10 * 60000).toISOString(),
+        };
+        let detail = { ...DETAIL, pendingConfirmation: pending };
+        const calls = mockFetch({
+            ...baseRoutes(),
+            "GET /api/conversations/7": () => json(detail),
+            "POST /api/confirmations/reloaded": () => {
+                detail = { ...detail, pendingConfirmation: undefined };
+                return sse([["done", { waiting: false }]]);
+            },
+        });
+        renderApp("/chat/7");
+
+        const card = await screen.findByRole("region", { name: "The assistant wants to write a file" });
+        expect(within(card).getByText("tools/exact-name.py")).toBeInTheDocument();
+        expect(within(card).getByLabelText("Full content of the file")).toHaveTextContent("first line second line");
+        await userEvent.click(within(card).getByRole("button", { name: "Reject" }));
+
+        await waitFor(() => expect(screen.queryByRole("region", { name: "The assistant wants to write a file" })).toBeNull());
+        expect(calls.find((call) => call.path === "/api/confirmations/reloaded").body).toEqual({ approved: false });
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+    });
+
     it("keeps the message when the model is not available (AC3)", async () => {
         mockFetch({
             ...baseRoutes(),

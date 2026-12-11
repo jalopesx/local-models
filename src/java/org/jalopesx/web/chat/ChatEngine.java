@@ -92,6 +92,24 @@ public class ChatEngine {
         run(user, pending.conversationId(), turn, events);
     }
 
+    /** Returns the stored arguments only when they are an object and match the tool call that will be executed. */
+    JsonNode confirmationArguments(Pending pending) {
+        JsonNode stored = parseArguments(pending.arguments());
+        if (stored == null || !stored.isObject()) {
+            throw new IllegalArgumentException("the stored arguments are not a JSON object");
+        }
+        Turn turn = Turn.fromJson(_json, pending.state());
+        if (turn.index < 0 || turn.index >= turn.calls.size()) {
+            throw new IllegalArgumentException("the stored turn has no matching tool call");
+        }
+        ToolCall call = turn.calls.get(turn.index);
+        JsonNode executable = parseArguments(call.arguments());
+        if (executable == null || !executable.isObject() || !stored.equals(executable) || !pending.toolName().equals(call.name())) {
+            throw new IllegalArgumentException("the stored arguments do not match the tool call");
+        }
+        return stored;
+    }
+
     /** Runs the loop until a final answer, a confirmation request or an error. */
     private void run(ChatUser user, long conversationId, Turn turn, ChatEvents events) {
         try {
