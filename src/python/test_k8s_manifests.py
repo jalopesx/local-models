@@ -123,10 +123,22 @@ class K8sManifestsTest(unittest.TestCase):
         self.assertEqual("ClusterIP", service["spec"]["type"])
         self.assertEqual(8000, service["spec"]["ports"][0]["port"])
 
-        vllm = container(self.llm[("Deployment", "llm-server")])
-        self.assertEqual(1, vllm["resources"]["limits"]["nvidia.com/gpu"])
+        deployment = self.llm[("Deployment", "llm-server")]
+        vllm = container(deployment)
         self.assertEqual("Qwen/Qwen3-14B-AWQ", vllm["args"][0])
         self.assertIn("--port=8000", vllm["args"])
+        # Docker Desktop (WSL 2): the WSL GPU device and driver libraries from the node, not nvidia.com/gpu (issue #9, D27).
+        self.assertNotIn("resources", vllm, "no nvidia.com/gpu: the device plugin finds no GPU on Docker Desktop")
+        self.assertEqual({"privileged": True}, vllm["securityContext"], "/dev/dxg is only allowed for a privileged container")
+        mounts = {m["name"]: m for m in vllm["volumeMounts"]}
+        self.assertEqual("/dev/dxg", mounts["wsl-gpu"]["mountPath"])
+        self.assertEqual(("/usr/lib/wsl", True), (mounts["wsl-lib"]["mountPath"], mounts["wsl-lib"]["readOnly"]))
+        volumes = {v["name"]: v["hostPath"] for v in deployment["spec"]["template"]["spec"]["volumes"] if "hostPath" in v}
+        self.assertEqual({"path": "/dev/dxg", "type": "CharDevice"}, volumes["wsl-gpu"])
+        self.assertEqual({"path": "/usr/lib/wsl", "type": "Directory"}, volumes["wsl-lib"])
+        env = {e["name"]: e["value"] for e in vllm["env"]}
+        self.assertTrue(env["LD_LIBRARY_PATH"].startswith("/usr/lib/wsl/lib:"))
+        self.assertEqual("Recreate", deployment["spec"]["strategy"]["type"], "one GPU: the old pod must stop first")
 
     def test_model_servers_run_offline_from_the_preloaded_cache(self):
         for docs, name in ((self.llm, "llm-server"), (self.embedding, "embedding-server")):
@@ -439,6 +451,19 @@ class ServiceHelmChartsTest(unittest.TestCase):
             raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             self.assertEqual(raw_volumes, helm_volumes, chart)
+
+    def test_llm_server_on_a_cluster_with_the_device_plugin(self):
+        rendered = subprocess.run(["helm", "template", "llm-server", os.path.join(HELM_DIR, "llm-server"), "-n", NAMESPACE, "--set", "gpu.mode=devicePlugin"],
+                                  check=True, capture_output=True, text=True).stdout
+        deployment = next(d for d in yaml.safe_load_all(rendered) if d and d["kind"] == "Deployment")
+        vllm = container(deployment)
+        self.assertEqual({"nvidia.com/gpu": 1}, vllm["resources"]["limits"])
+        self.assertNotIn("securityContext", vllm, "not privileged with the device plugin")
+        self.assertNotIn("LD_LIBRARY_PATH", [e["name"] for e in vllm["env"]])
+        self.assertEqual({"hf-cache", "dshm"}, {v["name"] for v in deployment["spec"]["template"]["spec"]["volumes"]})
+        wrong = subprocess.run(["helm", "template", "llm-server", os.path.join(HELM_DIR, "llm-server"), "--set", "gpu.mode=other"], capture_output=True, text=True)
+        self.assertNotEqual(0, wrong.returncode)
+        self.assertIn("gpu.mode must be wsl or devicePlugin", wrong.stderr)
 
     def test_web_server_rbac_and_config_map(self):
         helm = self.render("web-server")

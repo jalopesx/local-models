@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.11 (draft for review)
+**Version:** 0.12 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2), `auth-server` (phase P3), `mcp-server` (phase P4), `web-server` back end (phase P5) and front end (phase P6)
 
@@ -192,6 +192,7 @@ vLLM (`vllm/vllm-openai:v0.34.0`) serving `Qwen/Qwen3-14B-AWQ` with `--enable-au
 
 - **Service type `ClusterIP`.** Only reachable inside the cluster. The console chat apps reach it with `kubectl -n local-models port-forward svc/llm-server 8987:8000`.
 - **Offline.** The model files are preloaded on the host cache volume by `src/bin/preload-models.ps1`, mounted read-only, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
+- **GPU on Docker Desktop.** Docker Desktop's Kubernetes (kubeadm with cri-dockerd) starts every pod with `runc`, without Docker's GPU device requests, so the NVIDIA device plugin finds no GPU and neither a `RuntimeClass` nor `"default-runtime": "nvidia"` changes that (issue #9). The pod mounts the GPU of WSL 2 from the node instead: the device `/dev/dxg` and the driver libraries `/usr/lib/wsl` (added to `LD_LIBRARY_PATH`), in a **privileged** container, because the device is not allowed for unprivileged containers (decision D27). On a cluster with the NVIDIA device plugin the Helm chart asks for `nvidia.com/gpu` instead (`gpu.mode=devicePlugin`), without privileges.
 
 Context window: `--max-model-len=8192` (unchanged for now). With the system prompt, conversation history and retrieved chunks this is tight, so the `web-server` keeps only the most recent turns that fit a configurable token budget, and `search_knowledge` returns at most `top_k` chunks (default 5).
 
@@ -454,6 +455,8 @@ Secrets: database passwords (one Secret for the `restore` user, mounted only in 
 | `auth-server` | `LoadBalancer` (localhost) | The PC's browser (login pages); admin console allowed only from `localhost` |
 | `llm-server`, `mcp-server`, `embedding-server`, `vector-db-server` | `ClusterIP` | Inside the cluster only (`kubectl port-forward` for development) |
 
+The `llm-server` is the only privileged container (decision D27): a privileged container has full access to the node (the Docker Desktop VM). The risk is accepted because the `llm-server` runs a pinned image from the preloaded files only, never reaches the internet (`HF_HUB_OFFLINE=1`), receives only requests from the `web-server` inside the cluster and executes no tools itself.
+
 Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile (found in phase P3). A Windows Firewall rule, created at installation by `src/bin/block-published-ports.ps1`, blocks inbound connections from the network to the published ports (8180 `auth-server`, 8080 `web-server`) on every profile; block rules take precedence over allow rules, and loopback traffic from the PC's browser is not filtered (decision D20).
 
 ### 9.3 Network policies
@@ -564,3 +567,4 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D24 | During a restore, maintenance mode starts before the safety backup (not after). | Nothing can change between the safety backup and the restore. |
 | D25 | Front end (P6) with React only at run time, a small router of its own and a Markdown renderer that never inserts HTML; built by Maven with the PC's Node.js (`exec-maven-plugin`). | Fewer dependencies to audit in an offline system; answers and web pages are untrusted content. |
 | D26 | After a failed restore the application stays in maintenance mode, but administrators can still list the backups and start a restore (for example of the safety backup) from the maintenance page. | Otherwise a failed restore could only be repaired with `kubectl`. |
+| D27 | On Docker Desktop the `llm-server` mounts the WSL 2 GPU (`/dev/dxg`, `/usr/lib/wsl`) in a privileged container; the Helm chart keeps `gpu.mode=devicePlugin` (`nvidia.com/gpu`, unprivileged) for other clusters (issue #9). | Docker Desktop's Kubernetes starts pods with `runc` and without GPU device requests, so the device plugin, a `RuntimeClass` and `"default-runtime": "nvidia"` all fail; checked with `torch.cuda` in a test pod (works only privileged). |
