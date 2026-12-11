@@ -166,6 +166,12 @@ class SecurityRulesTest {
         _maintenance.enter("restoring", "root", "2026-12-11T09:00Z");
         _maintenance.update(MaintenanceMode.STEP_FAILED, "The restore failed.");
         _mvc.perform(get("/api/admin/backups").with(admin())).andExpect(status().isOk());
+        _mvc.perform(post("/api/admin/backups/7/restore").with(admin()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"confirmation\":\"RESTORE\"}"))
+                .andExpect(status().isAccepted());
+        verify(_backups).startRestore(any(), eq(7L), anyString());
+        _mvc.perform(post("/api/admin/backups").with(admin()).with(csrf())).andExpect(status().isServiceUnavailable());
+        _mvc.perform(get("/api/admin/backups/7/download").with(admin())).andExpect(status().isServiceUnavailable());
         _mvc.perform(get("/api/admin/backups").with(user())).andExpect(status().isForbidden());
         _mvc.perform(get("/api/conversations").with(admin())).andExpect(status().isServiceUnavailable());
     }
