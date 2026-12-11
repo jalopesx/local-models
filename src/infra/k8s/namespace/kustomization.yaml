@@ -1,0 +1,7 @@
+# The shared local-models namespace, kept apart from the services on purpose:
+# "kubectl delete -k" on a service folder must never delete the namespace, because deleting
+# a namespace deletes everything in it (the database volume and the Secrets included).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
