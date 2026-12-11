@@ -179,6 +179,28 @@ export function ChatPage({ conversationId, adminView = false }) {
         }
     }, [items.length, live, pending]);
 
+    useEffect(() => {
+        if (!pending) {
+            return undefined;
+        }
+        const pendingId = pending.id;
+        const expiresAt = new Date(pending.expiresAt).getTime();
+        if (!Number.isFinite(expiresAt)) {
+            return undefined;
+        }
+        const timer = window.setTimeout(
+            () =>
+                setPending((current) => {
+                    if (!current || current.id !== pendingId || new Date(current.expiresAt).getTime() > Date.now()) {
+                        return current;
+                    }
+                    return null;
+                }),
+            Math.max(0, expiresAt - Date.now()),
+        );
+        return () => window.clearTimeout(timer);
+    }, [pending]);
+
     const openSources = (messageId, source) => {
         setSelection({ messageId, source });
         setPanelOpen(true);
@@ -275,6 +297,11 @@ export function ChatPage({ conversationId, adminView = false }) {
 
     const answer = async (approved) => {
         if (!pending || busy) {
+            return;
+        }
+        const expiresAt = new Date(pending.expiresAt).getTime();
+        if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+            setPending(null);
             return;
         }
         const confirmation = pending;

@@ -152,6 +152,25 @@ describe("chat", () => {
         expect(screen.getByLabelText("Message")).toBeEnabled();
     });
 
+    it("clears an expired confirmation and enables the composer without reloading", async () => {
+        const expiresAt = new Date(Date.now() + 100).toISOString();
+        const calls = mockFetch({
+            ...baseRoutes(),
+            "GET /api/conversations/7": {
+                ...DETAIL,
+                pendingConfirmation: { id: "expired-soon", tool: "write_file", arguments: { filename: "tools/export.py", content: "print(1)\n" }, expiresAt },
+            },
+        });
+        renderApp("/chat/7");
+
+        expect(await screen.findByText("Waiting for your confirmation")).toBeInTheDocument();
+        expect(screen.getByLabelText("Message")).toBeDisabled();
+        await waitFor(() => expect(screen.queryByText("Waiting for your confirmation")).toBeNull());
+        expect(screen.queryByRole("region", { name: "The assistant wants to write a file" })).toBeNull();
+        expect(screen.getByLabelText("Message")).toBeEnabled();
+        expect(calls.filter((call) => call.path.startsWith("/api/confirmations/"))).toHaveLength(0);
+    });
+
     it("reloads the exact pending file arguments and can reject them", async () => {
         const pending = {
             id: "reloaded",
