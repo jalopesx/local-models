@@ -72,6 +72,8 @@ Files:
 
    Check: `Get-NetFirewallRule -DisplayName "local-models: block inbound to published ports"`. Remove: `.\src\bin\block-published-ports.ps1 -Remove`.
 
+   > **Known issue ([#11](https://github.com/jalopesx/local-models/issues/11)):** the rule has not been applied on the development PC yet, so port 8180 can still be reached from the local network there.
+
 6. Model files and images (the only step that needs the internet; run it once, and again only to change a model or an image):
 
    ```powershell

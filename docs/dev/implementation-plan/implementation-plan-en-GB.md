@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11)
 
 <div style="page-break-after: always;"></div>
 
@@ -127,7 +127,7 @@ Tests:
 
 Acceptance: an administrator can sign in, change the password and create a `user`.
 
-Done (branch `auth-server_cc`): image `auth-server:1.0` (Keycloak 26.6.3 with the realm and the theme baked in); Secrets created by `src/bin/create-auth-server-secrets.ps1`; integration test `src/python/itest_auth_server.py` covers the realm import, the theme and the acceptance flow (sign in with the temporary password, change it, create a user who gets the `user` role); deployed in the cluster with Helm (realm imported once, skipped on restart). Docker Desktop publishes the `LoadBalancer` port 8180 on all interfaces: a Windows Firewall rule (`src/bin/block-published-ports.ps1`, run once as administrator) blocks it from the network (decision D20).
+Done (branch `auth-server_cc`): image `auth-server:1.0` (Keycloak 26.6.3 with the realm and the theme baked in); Secrets created by `src/bin/create-auth-server-secrets.ps1`; integration test `src/python/itest_auth_server.py` covers the realm import, the theme and the acceptance flow (sign in with the temporary password, change it, create a user who gets the `user` role); deployed in the cluster with Helm (realm imported once, skipped on restart). Docker Desktop publishes the `LoadBalancer` port 8180 on all interfaces: a Windows Firewall rule (`src/bin/block-published-ports.ps1`, run once as administrator) blocks it from the network (decision D20). Not yet applied on the development PC: issue #11.
 
 ### P4 — `mcp-server` rewrite
 
