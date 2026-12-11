@@ -23,7 +23,9 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Build, Test & Run
 
 - Requires JDK 26 and Maven 3.9+. 
-- Tests use JUnit 4:
+- Tests use JUnit 5 (JUnit Jupiter), for all Java code.
+- Node.js (LTS) must be preinstalled on the PC: the Maven build uses it to build the React front end and never downloads it.
+- The PDF export of the documentation is done by a Java library inside the Maven build (no external tools such as Pandoc or LaTeX).
 - Java formatting is enforced by Spotless with the Eclipse formatter profile `eclipse-formatter.xml` (4-space indent, lines wrapped only above 200 columns, manual line wraps and comments left as written). VS Code uses the same profile through `java.format.settings.url` in `.vscode/settings.json` and formats on save. `spotless:check` runs in the `validate` phase, so any build fails on unformatted Java code:
 - Run from the repository root.
 
