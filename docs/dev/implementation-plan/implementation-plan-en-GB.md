@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete except the `llm-server` on the GPU in Kubernetes (issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete; P5 complete (the chat in the cluster waits for issue #9).
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete; P2 complete (the `llm-server` on the GPU in Kubernetes followed with issue #9); P3 complete except applying the firewall rule on the development PC (issue #11); P4 complete; P5 complete; P6 complete.
 
 <div style="page-break-after: always;"></div>
 
@@ -107,7 +107,7 @@ Acceptance: both servers start with no internet access; embedding a sentence ret
 
 Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`); the `embedding-server` checked in the cluster with `src/bin/smoke-test-models.ps1`. The embedding-server needs about 12 GiB of RAM.
 
-Pending (issue #9): the `llm-server` cannot run in the Docker Desktop cluster yet. The NVIDIA device plugin finds no GPU because Docker's default runtime is `runc`, and cri-dockerd does not support a `RuntimeClass`. Fix: set `"default-runtime": "nvidia"` in the Docker Engine configuration. Until then the `llm-server` runs outside Kubernetes (`src/bin/run-Qwen3-14B-AWQ.ps1`).
+Issue #9 (fixed after P6): the NVIDIA device plugin finds no GPU on Docker Desktop, because its Kubernetes starts every pod with `runc` (also with `"default-runtime": "nvidia"`, which was tried). The `llm-server` now mounts the WSL 2 GPU (`/dev/dxg`, `/usr/lib/wsl`) in a privileged container (decision D27); it loads the model in about 4 minutes and answers with tool calls in the cluster.
 
 ### P3 — `auth-server` (Keycloak)
 
@@ -238,6 +238,12 @@ Work can start against mock APIs while P5 is in progress.
 Tests: component tests (Vitest + Testing Library), including role-based visibility, the confirmation card, and that status is never shown by colour alone. Accessibility checks with axe in the component tests.
 
 Acceptance: all screens implemented as in the prototypes; keyboard navigation and focus ring on every interactive element.
+
+**Done.** Changes from the plan:
+- The *Users* entry of the rail opens the auth-server console (user management stays in Keycloak, decision D19), not a screen of its own.
+- Added an audit log screen and `GET /api/admin/conversations` (summary per conversation), needed by the overview and the conversations screen.
+- After a failed restore, administrators can restore again from the maintenance page (decision D26).
+- Colour contrast is checked against the style guide, not by axe (jsdom has no layout); a test checks that every colour comes from the tokens.
 
 ### P7 — Network policies
 

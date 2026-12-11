@@ -59,6 +59,11 @@ local-models:
   knowledge:
     # Largest request forwarded to the mcp-server (the upload limit itself is checked by the mcp-server).
     max-request-bytes: 23068672
+  ui:
+    # Largest document upload shown in the upload area: keep it equal to upload.max-size-mb of the mcp-server, which checks it.
+    max-upload-mb: 20
+    # User management for administrators (Keycloak realm administration console), opened in a new tab.
+    users-console-url: http://localhost:8180/admin/local-models/console/
   housekeeping:
     conversation-retention-days: 30
     audit-retention-days: 30

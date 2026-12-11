@@ -36,23 +36,48 @@ spec:
               value: {{ .Values.mcpServer.url | quote }}
             - name: HF_HUB_OFFLINE
               value: "1"
+            {{- if eq .Values.gpu.mode "wsl" }}
+            - name: LD_LIBRARY_PATH
+              value: {{ printf "%s/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64" .Values.gpu.wsl.libraries | quote }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- $limits := deepCopy (default dict .Values.resources.limits) }}
+          {{- if eq .Values.gpu.mode "devicePlugin" }}
+          {{- $_ := set $limits "nvidia.com/gpu" .Values.gpu.count }}
+          {{- else if ne .Values.gpu.mode "wsl" }}
+          {{- fail "gpu.mode must be wsl or devicePlugin" }}
+          {{- end }}
+          {{- if or $limits .Values.resources.requests }}
           resources:
-            {{- $limits := merge (dict "nvidia.com/gpu" .Values.gpu.count) (default dict .Values.resources.limits) }}
+            {{- with $limits }}
             limits:
-              {{- toYaml $limits | nindent 14 }}
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
             {{- with .Values.resources.requests }}
             requests:
               {{- toYaml . | nindent 14 }}
             {{- end }}
+          {{- end }}
+          {{- if eq .Values.gpu.mode "wsl" }}
+          # Needed to open the WSL GPU device: it is not allowed for unprivileged containers.
+          securityContext:
+            privileged: true
+          {{- end }}
           volumeMounts:
             - name: hf-cache
               mountPath: {{ .Values.huggingface.cache.mountPath }}
               readOnly: true
             - name: dshm
               mountPath: /dev/shm
+            {{- if eq .Values.gpu.mode "wsl" }}
+            - name: wsl-gpu
+              mountPath: {{ .Values.gpu.wsl.device }}
+            - name: wsl-lib
+              mountPath: {{ .Values.gpu.wsl.libraries }}
+              readOnly: true
+            {{- end }}
           startupProbe:
             httpGet:
               path: /health
@@ -79,3 +104,13 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: {{ .Values.shmSize }}
+        {{- if eq .Values.gpu.mode "wsl" }}
+        - name: wsl-gpu
+          hostPath:
+            path: {{ .Values.gpu.wsl.device }}
+            type: CharDevice
+        - name: wsl-lib
+          hostPath:
+            path: {{ .Values.gpu.wsl.libraries }}
+            type: Directory
+        {{- end }}

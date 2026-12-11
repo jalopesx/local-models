@@ -36,17 +36,10 @@ Files:
 1. Docker Desktop → Settings → Kubernetes → *Enable Kubernetes* with the **kubeadm** provisioning method
    (the `/run/desktop/mnt/host/c` paths are for that mode; Docker Desktop's *kind* mode does not see them).
 2. `kubectl config use-context docker-desktop`
-3. GPU in Kubernetes: install the NVIDIA device plugin and check that the node lists `nvidia.com/gpu`:
+3. GPU in Kubernetes: nothing to install. Docker Desktop's Kubernetes starts every pod with `runc`, so neither the NVIDIA device plugin nor Docker's `nvidia` runtime (`"default-runtime": "nvidia"`) can give a pod the GPU (issue #9). The llm-server mounts the GPU of WSL 2 directly from the node instead: the device `/dev/dxg` and the driver libraries `/usr/lib/wsl`, which needs a **privileged** container (decision D27). Requirement: the NVIDIA driver for Windows with WSL support (check with `nvidia-smi` in PowerShell). If an older install added the NVIDIA device plugin (`nvidia-device-plugin-daemonset` in `kube-system`), it is no longer needed: `kubectl delete -f https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.17.0/deployments/static/nvidia-device-plugin.yml`.
 
-   ```powershell
-   kubectl apply -f https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/v0.17.0/deployments/static/nvidia-device-plugin.yml
-   kubectl describe node docker-desktop | Select-String nvidia.com/gpu
-   ```
-
-   Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
-
-   **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
-4. Build the mcp-server, auth-server and web-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`). The web-server image needs its jar, so build the Java project first:
+   On a cluster with the NVIDIA device plugin (not Docker Desktop), install the Helm chart with `--set gpu.mode=devicePlugin`: the pod then asks for `nvidia.com/gpu` and is not privileged.
+4. Build the mcp-server, auth-server and web-server images into Docker Desktop's image store (the cluster uses them with `imagePullPolicy: IfNotPresent`). The web-server image needs its jar, so build the Java project first (it also builds the React front end with the Node.js installed on the PC, which must be on the `PATH`):
 
    ```powershell
    mvn verify
@@ -189,16 +182,17 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 ## web-server
 
 - **Address:** `http://localhost:8080`. Signing in goes to the auth-server login pages and back; the session stays in the web-server (cookie `LMSESSION`, 30 minutes without activity); the browser never gets a token. Health: `/health`.
+- **Front end:** the React application is inside the jar and served at `/` (also `/chat/...`, `/knowledge/...` and `/admin/...`, which load the same page). Screens: chat with the context panel, knowledge base, and for administrators the overview, conversations of all users, backups and the audit log; *Users ↗* opens the user management of the auth-server console (`local-models.ui.users-console-url`). Sources: `src/web-ui/` (built by `mvn verify`; `npm test` in `src/web-ui` runs only its tests).
 - **REST API** (all under `/api`, JSON; changes need the `X-XSRF-TOKEN` header with the value of the `XSRF-TOKEN` cookie):
-  - `GET /api/me`, `GET /api/status` (maintenance mode);
+  - `GET /api/me` (name, profile and the settings the front end shows: retention days, confirmation timeout, maximum message and upload size), `GET /api/status` (maintenance mode, with the step of a running restore);
   - conversations: `GET/POST /api/conversations` (`?all=true`: every user's, administrators only), `GET/PATCH/DELETE /api/conversations/{id}`;
   - chat: `POST /api/conversations/{id}/messages` with `{"content": "..."}` and `POST /api/confirmations/{id}` with `{"approved": true|false}` answer with a Server-Sent Events stream (`token`, `tool`, `confirmation`, `message`, `error`, `done`);
   - knowledge base: `/api/knowledge/themes`, `/api/knowledge/documents` (forwarded to the mcp-server administration API with the user's token; reading for every user, changes for administrators);
-  - administration (administrators only): `GET /api/admin/overview`, `GET /api/admin/audit` (`user`, `action`, `from`, `to`, `limit`, `offset`), `POST /api/admin/housekeeping`, backups (below).
+  - administration (administrators only): `GET /api/admin/overview`, `GET /api/admin/conversations` (summary of every user's conversations: messages, tools used, approved or rejected `write_file`, deletion date), `GET /api/admin/audit` (`user`, `action`, `from`, `to`, `limit`, `offset`), `POST /api/admin/housekeeping`, backups (below);
+  - sign-out: `POST /logout`; with `Accept: application/json` it answers `{"redirectUrl": ...}` (the auth-server logout address) instead of a redirect.
 - **Configuration:** the defaults are in the jar (`src/main/resources/application.yaml`); the ConfigMap `web-server-config` (`src/infra/k8s/web-server/files/application.yaml`, copy in the Helm chart's `files/`) overrides them, mounted at `/config/application.yaml`. After a change: apply, then `kubectl -n local-models rollout restart deploy/web-server` (Helm restarts it by itself). Secrets: `vector-db-webapp` (database) and `auth-server-web-client` (OIDC client secret).
 - **Database:** on start, Flyway creates or updates the tables of the `webapp` database (`src/main/resources/db/migration/webapp/`).
 - **Chat:** the web-server calls the llm-server, runs the returned tool calls on the mcp-server with the user's token (at most 5 rounds), and sends the results back. `write_file` (and every tool not marked read-only) waits for the user's confirmation for 10 minutes. `read_url` only opens addresses the user wrote in the conversation (at most 3 pages per message); a blocked address is in the audit log as `read_url blocked`.
-- **Known issue (#9):** the llm-server does not run in Kubernetes yet (no GPU in the cluster), so a chat answers "The model is not available right now". The rest (sign-in, knowledge base, conversations, administration, backups) works.
 - **Audit and housekeeping:** every API request, sign-in, sign-out, chat message, confirmation and backup is in the table `audit_log` of the `webapp` database and in the pod log (logger `audit`). Every day at 03:00 (UTC) conversations and audit records older than 30 days are deleted (`local-models.housekeeping`); an administrator can also run it with `POST /api/admin/housekeeping`. Show the latest records:
 
   ```powershell
@@ -208,7 +202,7 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 - **Backups** (administrators only):
   - `POST /api/admin/backups` starts a backup: the web-server creates a Kubernetes Job (`pgvector` image, read-only database user `backup`) that writes `knowledge.dump`, `webapp.dump`, `keycloak.dump` and `backup.json` to `C:\work\local-models-backups\backup-<date>-<time>\`. `GET /api/admin/backups` lists them with their status and size; `GET /api/admin/backups/{id}/download` downloads one as a `.zip` (audited).
   - `POST /api/admin/backups/{id}/restore` with `{"confirmation": "RESTORE"}` restores one: maintenance mode on (every other request gets 503), a safety backup of the current data (`...-safety`), a restore Job (database user `restore`: drops and recreates the three databases and loads the dumps), restart of the `auth-server` and `mcp-server`, maintenance mode off. Progress: `GET /api/admin/restores/current`. **A restore replaces everything**, including users, passwords, conversations and audit logs.
-  - If the safety backup fails, nothing is restored. If the restore Job fails, the web-server stays in maintenance mode: restore the safety backup.
+  - If the safety backup fails, nothing is restored. If the restore Job fails, the web-server stays in maintenance mode: an administrator signs in, and the maintenance page lists the backups so that the safety backup can be restored (only the backup endpoints are open then).
   - The service account `web-server` may only create Jobs, read their pods' logs and restart the `auth-server` and `mcp-server` Deployments (Role `web-server`).
   - The backup folder holds all data, including the password hashes of the users: protect it like the database. Jobs are deleted by Kubernetes 24 hours after they end.
 - **Tests:** `mvn verify` runs the JUnit 5 tests (the tool-call loop with a fake llm-server and a fake mcp-server, the `read_url` check, the confirmation flow, the role of every endpoint, and, when Docker runs, the `webapp` database, housekeeping and backup orchestration on a disposable PostgreSQL). `src/python/itest_backup_jobs.py` runs the real backup and restore scripts against a disposable vector-db-server. `src/python/itest_web_server.py` (Docker and `mvn verify` first) starts the whole stack with a scripted fake model and checks, through the REST API only, a chat with knowledge search, a confirmed `write_file`, a blocked address, private conversations and the audit log.
@@ -217,6 +211,7 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 
 - **Offline:** both run only from the preloaded files (see Prerequisites, step 6). The images use `imagePullPolicy: IfNotPresent` and fixed versions, so they are not downloaded again either.
 - **Startup:** the llm-server takes about 3 to 5 minutes to load the model and prepare the GPU (startup probe: up to 10 minutes); the embedding-server takes a few seconds.
+- **GPU:** the llm-server uses the GPU of WSL 2 through `/dev/dxg` and `/usr/lib/wsl` (privileged container, see Prerequisites, step 3) and takes about 12.7 GiB of the 16 GiB (`--gpu-memory-utilization=0.80`). Stop any model started with `src/bin/run-Qwen3-14B-AWQ.ps1` first: both cannot fit on the GPU at once. If the pod does not start, `kubectl -n local-models logs deploy/llm-server` shows the reason (for example `Found no NVIDIA driver`: the driver for Windows is missing or Docker Desktop was not restarted after installing it).
 - **Console chat apps** (`src/python/chat_app.py`, `local-models-chat.jar`): the llm-server is `ClusterIP`, so open a port-forward first and keep it running while you chat. The apps keep their default address `localhost:8987`:
 
   ```powershell

@@ -61,7 +61,7 @@ public class SecurityConfig {
                 .userInfoEndpoint(userInfo -> userInfo.userAuthoritiesMapper(realmRolesMapper()))
                 .successHandler(new AuditingLoginHandlers.Success(audit))
                 .failureHandler(new AuditingLoginHandlers.Failure(audit)));
-        OidcClientInitiatedLogoutSuccessHandler logoutSuccess = new OidcClientInitiatedLogoutSuccessHandler(registrations);
+        OidcClientInitiatedLogoutSuccessHandler logoutSuccess = new JsonAwareLogoutSuccessHandler(registrations);
         logoutSuccess.setPostLogoutRedirectUri("{baseUrl}/");
         http.logout(logout -> logout.addLogoutHandler(new AuditingLoginHandlers.Logout(audit)).logoutSuccessHandler(logoutSuccess));
         // The REST API answers 401 instead of redirecting to the login page.

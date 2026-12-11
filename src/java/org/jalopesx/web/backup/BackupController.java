@@ -85,7 +85,9 @@ public class BackupController {
 
     @GetMapping("/restores/current")
     public Map<String, Object> status() {
-        return Map.of("maintenance", _maintenance.isActive(), "message", _maintenance.message(), "running", _backups.isRunning());
+        Map<String, Object> status = _maintenance.snapshot();
+        status.put("running", _backups.isRunning());
+        return status;
     }
 
     public record RestoreRequest(String confirmation) {

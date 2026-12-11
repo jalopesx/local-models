@@ -17,6 +17,7 @@ Run with: python -m unittest discover -s src/python -p "itest_*.py"
 import hashlib
 import http.cookiejar
 import json
+import re
 import os
 import secrets
 import subprocess
@@ -317,6 +318,32 @@ class WebServerIntegrationTest(unittest.TestCase):
         no_csrf = self.user.open(self.web_base + "/api/conversations", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
         self.assertEqual(403, no_csrf[0], "no CSRF token, no change")
         self.assertTrue(any(line.startswith("kb-user|") for line in self.web_audit("login")))
+
+    def test_3_front_end_is_served(self):
+        """The React front end is in the jar: every front-end route loads the same page, the assets load, and the page is protected by CSP."""
+        status, headers, page = self.user.open(self.web_base + "/", headers={"Accept": "text/html"})
+        self.assertEqual(200, status)
+        html = page.decode()
+        self.assertIn('<div id="root">', html)
+        self.assertIn("default-src 'self'", headers.get("Content-Security-Policy", ""))
+        script = re.search(r'src="(/assets/[^"]+\.js)"', html).group(1)
+        style = re.search(r'href="(/assets/[^"]+\.css)"', html).group(1)
+        for route in ("/chat", "/chat/123", "/knowledge", "/admin/backups"):
+            status, _, body = self.user.open(self.web_base + route, headers={"Accept": "text/html"})
+            self.assertEqual((200, html), (status, body.decode()), route)
+        for asset in (script, style, "/logo-brainplaysolutions.png"):
+            self.assertEqual(200, self.user.open(self.web_base + asset)[0], asset)
+        # Without a session the page sends the browser to the login.
+        status, _, body = Browser(self.web_base).open(self.web_base + "/knowledge", headers={"Accept": "text/html"})
+        self.assertIn(b"kc-form-login", body, "the login page of the auth-server")
+        # Sign-out from JavaScript: the session ends and the auth-server logout address is returned.
+        browser = self.signed_in("kb-user")
+        browser.open(self.web_base + "/api/me")
+        status, _, body = browser.open(self.web_base + "/logout", data=b"", method="POST",
+                                       headers={"Accept": "application/json", "X-XSRF-TOKEN": browser.cookie("XSRF-TOKEN")})
+        self.assertEqual(200, status)
+        self.assertIn("/protocol/openid-connect/logout", json.loads(body)["redirectUrl"])
+        self.assertEqual(401, browser.api("GET", "/api/me")[0], "the session has ended")
 
     def test_2_full_chat_with_knowledge_confirmation_and_blocked_address(self):
         # The administrator fills the knowledge base through the web-server.

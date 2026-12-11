@@ -13,6 +13,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,6 +50,8 @@ class SecurityRulesTest {
     private MockMvc _mvc;
     @Autowired
     private MaintenanceMode _maintenance;
+    @Autowired
+    private org.springframework.security.oauth2.client.registration.ClientRegistrationRepository _registrations;
     @MockitoBean
     private JdbcClient _jdbc;
     @MockitoBean
@@ -102,7 +105,12 @@ class SecurityRulesTest {
         _mvc.perform(get("/api/me").with(user())).andExpect(status().isOk()).andExpect(jsonPath("$.name").value("ana")).andExpect(jsonPath("$.profile").value("user"));
         _mvc.perform(get("/api/conversations").with(user())).andExpect(status().isOk());
         _mvc.perform(get("/api/conversations?all=true").with(user())).andExpect(status().isForbidden());
+        _mvc.perform(get("/api/me").with(user()))
+                .andExpect(jsonPath("$.settings.conversationRetentionDays").value(30))
+                .andExpect(jsonPath("$.settings.maxUploadMb").value(20))
+                .andExpect(jsonPath("$.settings.usersConsoleUrl").doesNotExist());
         _mvc.perform(get("/api/admin/overview").with(user())).andExpect(status().isForbidden());
+        _mvc.perform(get("/api/admin/conversations").with(user())).andExpect(status().isForbidden());
         _mvc.perform(get("/api/admin/audit").with(user())).andExpect(status().isForbidden());
         _mvc.perform(get("/api/admin/backups").with(user())).andExpect(status().isForbidden());
         _mvc.perform(post("/api/admin/backups").with(user()).with(csrf())).andExpect(status().isForbidden());
@@ -121,7 +129,9 @@ class SecurityRulesTest {
         when(_store.list(isNull(), anyInt())).thenReturn(List.of());
         when(_backups.list()).thenReturn(List.of());
         when(_audit.find(any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(List.of());
-        _mvc.perform(get("/api/me").with(admin())).andExpect(jsonPath("$.administrator").value(true));
+        _mvc.perform(get("/api/me").with(admin()))
+                .andExpect(jsonPath("$.administrator").value(true))
+                .andExpect(jsonPath("$.settings.usersConsoleUrl").value("http://localhost:8180/admin/local-models/console/"));
         _mvc.perform(get("/api/conversations?all=true").with(admin())).andExpect(status().isOk());
         _mvc.perform(get("/api/admin/backups").with(admin())).andExpect(status().isOk());
         _mvc.perform(get("/api/admin/audit").with(admin())).andExpect(status().isOk());
@@ -139,11 +149,42 @@ class SecurityRulesTest {
 
     @Test
     void maintenanceModeRefusesTheApi() throws Exception {
-        _maintenance.enter("restoring");
+        _maintenance.enter("restoring", "root", "2026-12-11T09:00Z");
         _mvc.perform(get("/api/conversations").with(user())).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error").value("maintenance"));
         _mvc.perform(get("/api/me").with(user())).andExpect(status().isOk());
-        _mvc.perform(get("/api/status").with(user())).andExpect(jsonPath("$.maintenance").value(true));
+        _mvc.perform(get("/api/status").with(user()))
+                .andExpect(jsonPath("$.maintenance").value(true))
+                .andExpect(jsonPath("$.step").value(MaintenanceMode.STEP_SAFETY_BACKUP))
+                .andExpect(jsonPath("$.startedBy").value("root"));
         _mvc.perform(get("/api/admin/restores/current").with(admin())).andExpect(status().isOk());
+        _mvc.perform(get("/api/admin/backups").with(admin())).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void afterAFailedRestoreAdministratorsCanRestoreAgain() throws Exception {
+        when(_backups.list()).thenReturn(List.of());
+        _maintenance.enter("restoring", "root", "2026-12-11T09:00Z");
+        _maintenance.update(MaintenanceMode.STEP_FAILED, "The restore failed.");
+        _mvc.perform(get("/api/admin/backups").with(admin())).andExpect(status().isOk());
+        _mvc.perform(get("/api/admin/backups").with(user())).andExpect(status().isForbidden());
+        _mvc.perform(get("/api/conversations").with(admin())).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void frontEndRoutesLoadTheSamePage() throws Exception {
+        for (String route : List.of("/", "/chat/12", "/knowledge", "/admin/backups", "/admin/conversations/7")) {
+            _mvc.perform(get(route).with(user())).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        }
+    }
+
+    @Test
+    void logoutFromJavaScriptGetsTheAuthServerAddress() throws Exception {
+        // Signed in through the real client registration, which knows the auth-server logout address.
+        OidcLoginRequestPostProcessor signedIn = user().clientRegistration(_registrations.findByRegistrationId(SecurityConfig.REGISTRATION_ID));
+        _mvc.perform(post("/logout").with(signedIn).with(csrf()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.redirectUrl").value(org.hamcrest.Matchers.startsWith("http://localhost:8180/realms/local-models/protocol/openid-connect/logout")));
+        _mvc.perform(post("/logout").with(user()).accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden());
     }
 
     @Test

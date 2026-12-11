@@ -27,6 +27,7 @@ import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import org.jalopesx.web.admin.AdminController;
 import org.jalopesx.web.audit.AuditService;
 import org.jalopesx.web.audit.HousekeepingService;
 import org.jalopesx.web.backup.BackupService.BackupRecord;
@@ -86,6 +87,8 @@ class WebappDatabaseIntegrationTest {
     private BackupService _backups;
     @Autowired
     private MaintenanceMode _maintenance;
+    @Autowired
+    private AdminController _admin;
     @MockitoBean
     private KubernetesJobs _jobs;
     @MockitoBean
@@ -125,6 +128,34 @@ class WebappDatabaseIntegrationTest {
 
         _store.delete(c.id());
         assertTrue(_store.find(c.id()).isEmpty());
+    }
+
+    @Test
+    void conversationsOfAllUsersAreSummarised() {
+        Conversation ana = _store.create("ana", "CSV export");
+        _store.addMessage(ana.id(), "user", "write it", null);
+        _store.addMessage(ana.id(), "tool", "write_file {\"filename\":\"a.py\"}\n{\"written\":true}", "write_file");
+        _store.addMessage(ana.id(), "tool", "rejected by the user: write_file {\"filename\":\"b.py\"}", "write_file");
+        _store.addMessage(ana.id(), "assistant", "Done", null);
+        Conversation bruno = _store.create("bruno", "Supplier audit");
+        _store.addMessage(bruno.id(), "user", "Summarise https://example.org", null);
+        _store.addMessage(bruno.id(), "tool", "read_url {\"url\":\"https://example.org\"}\ntext", "read_url");
+        _store.addMessage(bruno.id(), "tool", "search_knowledge {}\n{}", "search_knowledge");
+        _jdbc.sql("UPDATE conversations SET last_message_at = now() - interval '1 day' WHERE id = ?").param(ana.id()).update();
+
+        List<AdminController.ConversationSummary> list = _admin.conversations(500);
+        assertEquals(List.of("Supplier audit", "CSV export"), list.stream().map(AdminController.ConversationSummary::title).toList(), "newest first");
+        AdminController.ConversationSummary first = list.get(1);
+        assertEquals("ana", first.userName());
+        assertEquals(2, first.messageCount(), "questions and answers only, not tool calls");
+        assertEquals(List.of("write_file"), first.tools());
+        assertTrue(first.writeApproved());
+        assertTrue(first.writeRejected());
+        assertEquals(first.lastMessageAt().plusDays(30).toInstant(), first.deleteOn().toInstant(), "deleted by the housekeeping after the retention");
+        AdminController.ConversationSummary second = list.get(0);
+        assertEquals(List.of("read_url", "search_knowledge"), second.tools());
+        assertFalse(second.writeApproved());
+        assertEquals(1, _admin.conversations(1).size());
     }
 
     @Test

@@ -16,6 +16,11 @@
         <!-- Versions validated in spike S2 (docs/dev/spikes). -->
         <spring-boot.version>4.2.0</spring-boot.version>
         <kubernetes-client.version>28.0.0</kubernetes-client.version>
+        <!-- Front end (src/web-ui): built with the Node.js and npm installed on the PC (never downloaded by the build).
+             -Dweb-ui.skip=true leaves it out (for example to build only the console chat app). -->
+        <web-ui.skip>false</web-ui.skip>
+        <web-ui.test.skip>${skipTests}</web-ui.test.skip>
+        <skipTests>false</skipTests>
     </properties>
 
     <dependencyManagement>
@@ -124,6 +129,60 @@
                 <version>3.5.3</version>
             </plugin>
             <plugin>
+                <!-- React front end: npm ci, vite build into target/classes/static (served by the web-server), vitest in the test phase. -->
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.1</version>
+                <configuration>
+                    <executable>npm</executable>
+                    <workingDirectory>${project.basedir}/src/web-ui</workingDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>web-ui-install</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${web-ui.skip}</skip>
+                            <arguments>
+                                <argument>ci</argument>
+                                <argument>--no-audit</argument>
+                                <argument>--no-fund</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>web-ui-build</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${web-ui.skip}</skip>
+                            <arguments>
+                                <argument>run</argument>
+                                <argument>build</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>web-ui-test</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${web-ui.test.skip}</skip>
+                            <arguments>
+                                <argument>test</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
                 <version>2.46.1</version>
@@ -175,6 +234,9 @@
                                         <exclude>application*.yaml</exclude>
                                         <exclude>db/**</exclude>
                                         <exclude>web/**</exclude>
+                                        <exclude>static/**</exclude>
+                                        <exclude>prompts/**</exclude>
+                                        <exclude>backup/**</exclude>
                                     </excludes>
                                 </filter>
                                 <filter>
