@@ -2,8 +2,10 @@
 for the database and the embedding-server."""
 
 import os
+import http.client as http_client
 import tempfile
 import unittest
+from urllib.parse import urlsplit
 
 from mcp_test_support import FakeEmbedder, FakeStore, MemoryAudit, RunningServer, TokenFactory, http, mcp_call, multipart, tool_result
 
@@ -145,6 +147,22 @@ class McpServerAppTest(unittest.TestCase):
         self.assertEqual(400, upload(None, None)[0])
         self.assertEqual(400, upload("a.txt", b"a", {"theme": "abc"})[0])
         self.assertEqual(404, upload("a.txt", b"a", {"theme": "12345"})[0])
+
+    def test_chunked_upload_is_stopped_while_parsing(self):
+        theme = http("POST", self.base + "/admin/api/themes", self.admin, {"name": "Chunked uploads"})[1]
+        body, content_type = multipart({"theme": str(theme["id"])}, {"file": ("large.txt", b"x" * (128 * 1024))})
+        target = urlsplit(self.base)
+        connection = http_client.HTTPConnection(target.hostname, target.port, timeout=10)
+        chunks = (body[offset:offset + 4096] for offset in range(0, len(body), 4096))
+        connection.request("POST", "/admin/api/documents", body=chunks,
+                           headers={"Authorization": "Bearer " + self.admin, "Content-Type": content_type}, encode_chunked=True)
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+
+        self.assertEqual(413, response.status)
+        self.assertEqual([], [document for document in self.store.documents.values() if document["theme_id"] == theme["id"]])
+        self.assertTrue(self.last_audit("upload_document")["result"].startswith("413 error"))
 
 
 if __name__ == "__main__":
