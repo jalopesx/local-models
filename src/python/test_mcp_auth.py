@@ -73,7 +73,7 @@ class McpRequestAuditTest(unittest.TestCase):
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": body})
 
-    def run_request(self, audit, sent=None):
+    def run_request(self, audit, sent=None, failing_send=None):
         import anyio
         from mcp_server.auth import AuthMiddleware
         middleware = AuthMiddleware(self.stub_app, self.AcceptAll(), audit)
@@ -84,6 +84,8 @@ class McpRequestAuditTest(unittest.TestCase):
             return {"type": "http.request", "body": b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}', "more_body": False}
 
         async def send(message):
+            if failing_send is not None and message["type"] == failing_send:
+                raise OSError("connection reset")
             sent.append(message)
 
         async def main():
@@ -101,6 +103,19 @@ class McpRequestAuditTest(unittest.TestCase):
         self.assertEqual("request tools/list", audit.calls[0]["action"])
         self.assertEqual(0, audit.calls[0]["messages_sent_before"])
         self.assertEqual(2, len(sent))
+
+    def test_a_response_that_fails_to_reach_the_client_gets_a_second_record(self):
+        audit = ThreadAudit([])
+        with self.assertRaises(OSError):
+            self.run_request(audit, failing_send="http.response.body")
+        self.assertEqual(["request tools/list", "request tools/list"], [call["action"] for call in audit.calls])
+        self.assertEqual(["ok", "transport error after response: OSError"], [call["result"] for call in audit.calls])
+
+    def test_a_failure_while_sending_the_headers_also_gets_a_second_record(self):
+        audit = ThreadAudit([])
+        with self.assertRaises(OSError):
+            self.run_request(audit, failing_send="http.response.start")
+        self.assertEqual(["ok", "transport error after response: OSError"], [call["result"] for call in audit.calls])
 
     def test_a_failing_audit_does_not_break_the_request(self):
         class FailingAudit:
@@ -120,4 +135,4 @@ class ThreadAudit:
         self.sent = sent
 
     def record(self, entry_point, user_name, action, parameters, result, duration_ms):
-        self.calls.append({"thread": threading.get_ident(), "action": action, "messages_sent_before": len(self.sent)})
+        self.calls.append({"thread": threading.get_ident(), "action": action, "result": result, "messages_sent_before": len(self.sent)})

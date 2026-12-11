@@ -115,19 +115,26 @@ class AuthMiddleware:
     async def _audit_mcp_request(self, scope, receive, send, user):
         """Audits the protocol request around SDK dispatch; tool handlers keep their more detailed audit.
         The record is written before the client can see the end of the response, in a worker thread (the audit insert is blocking),
-        and the audit step never raises into the request."""
+        and the audit step never raises into the request. Records are append-only: when the response then fails to reach
+        the client, a second record of the same request gives the transport error."""
         started = time.monotonic()
         request_body = bytearray()
         response_body = bytearray()
-        state = {"status": None, "recorded": False}
+        state = {"status": None, "recorded": False, "failure_recorded": False}
 
         async def write_record(transport_error):
             if state["recorded"]:
-                return
-            state["recorded"] = True
+                if transport_error is None or state["failure_recorded"]:
+                    return
+                state["failure_recorded"] = True
+                result = "transport error after response: " + transport_error.__class__.__name__
+            else:
+                state["recorded"] = True
+                result = None
             try:
                 method, parameters = _mcp_operation(request_body)
-                result = _mcp_outcome(state["status"], response_body, transport_error)
+                if result is None:
+                    result = _mcp_outcome(state["status"], response_body, transport_error)
                 record = functools.partial(self._audit.record, "mcp", user.name, "request " + method, parameters, result,
                                            int((time.monotonic() - started) * 1000))
                 with anyio.CancelScope(shield=True):
@@ -154,9 +161,14 @@ class AuthMiddleware:
                 if not message.get("more_body", False):
                     await write_record(None)
             start = state.pop("start", None)
-            if start is not None:
-                await send(start)
-            await send(message)
+            try:
+                if start is not None:
+                    await send(start)
+                await send(message)
+            except BaseException as error:
+                # Recorded here as well: the SDK may swallow the error before it reaches the handler below.
+                await write_record(error)
+                raise
 
         try:
             await self._app(scope, audited_receive, audited_send)
