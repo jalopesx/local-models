@@ -102,7 +102,7 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Funtional Requirements
 
 - The model can only execute operations thru the mcp-server
-- the model can search the internet (thru the mcp-server)
+- the model can search the internet (thru the mcp-server), using Google as the search provider. Search queries are not filtered; every query is logged
 - No information should be exposed to the internet
 - Memory & indexing of available documents should be stored on a vector database
 - All MCP actions should be logged
@@ -134,16 +134,18 @@ This repository stores a closed architecture of a LLM running local without expo
 
 - The `mcp-server` implements the real **Model Context Protocol** (MCP), using the official SDK (streamable HTTP transport). Tools are discovered with `tools/list` and invoked with `tools/call`.
 - The `mcp-server` has two separate entry points:
-    - **MCP endpoint** (used for the LLM tool calls): read-only tools available to the model, such as knowledge search, theme listing and internet search.
+    - **MCP endpoint** (used for the LLM tool calls): tools available to the model: knowledge search, theme listing, internet search, and the code-folder tools `list_files`, `read_file` and `generate_code` (confined to the configured code folder). None of them changes the knowledge base.
     - **Administration API** (used only by the `web-server`): theme management, document upload, status and removal. These operations are never exposed to the LLM as tools.
 - The administration API only accepts requests from the `web-server`, carrying the identity and profile of the user. The `mcp-server` checks again that the user is an `administrator` for every change to the knowledge base.
 - Both entry points log every request (who, what, when, result).
+- The `mcp-server` runs its own housekeeping task, which deletes its audit records older than the configured audit retention (default **30 days**).
 
 ## Users & Profiles
 
 - Users, profiles and passwords are managed by **Keycloak** (`auth-server`), running inside the cluster. No user passwords are stored by the `web-server` or the `mcp-server`.
 - The `web-server` authenticates users through OpenID Connect against the `auth-server`, and maps the Keycloak realm roles `user` and `administrator` to the profiles below.
 - Users must authenticate to use the `web-server`.
+- The first `administrator` account is created at installation from a Kubernetes Secret (temporary password, changed at first login).
 - Two profiles:
     - `user`: chats with the LLM, using the knowledge base, and consults only their own conversations.
     - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal), consulting the stored conversations of all users and managing users (in Keycloak).
@@ -156,6 +158,7 @@ This repository stores a closed architecture of a LLM running local without expo
 - A `user` can only consult their own conversations. An `administrator` can consult the conversations of all users.
 - A housekeeping procedure deletes all conversations older than a configurable number of days. Default: **30 days**.
 - The housekeeping procedure is a scheduled task inside the `web-server` (schedule configurable), and logs how many conversations it deleted.
+- Audit records are kept for a configurable number of days (default **30 days**) and are also deleted by the housekeeping procedure.
 
 ## Web Server Requirements
 
@@ -166,6 +169,7 @@ This repository stores a closed architecture of a LLM running local without expo
     - Chat with the LLM.
     - Upload knowledge documents to the vector database (`administrator` only).
     - List and remove knowledge documents from the vector database (removal: `administrator` only).
+    - Create database backups on demand (`administrator` only).
 - The `web-server` never accesses the `knowledge` database directly: **all** knowledge operations are requested to the `mcp-server`.
 - The `web-server` orchestrates the chat: it calls the `llm-server`, executes the returned tool calls on the `mcp-server`, and sends their results back to the `llm-server`.
 - Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
@@ -180,6 +184,11 @@ This repository stores a closed architecture of a LLM running local without expo
 # Architecture 
 
 - All servers should be installed using a standard Kubernetes architecture
+- Kubernetes network policies are enforced with **Calico**, installed with Helm like the other components. Only the `mcp-server` has egress to the internet (internet search).
+- Model files (LLM and embeddings) are preloaded on the host volume; the `llm-server` and the `embedding-server` run offline and never access the internet.
+- The `llm-server` is a `ClusterIP` service: only reachable inside the cluster (`kubectl port-forward` for the console chat apps).
+- All Java code (console chat apps and `web-server`) is kept in a single Maven module.
+- The full architecture is described in `docs/dev/architecture/architecture-en-GB.md`; keep it updated.
 - 1 MCP Server - Implementing all the actions that may be executed by the LLM
 - 1 LLM Server - The LLM. Currently: Qwen3-14B-AWQ 
 - 1 Web Server (`web-server`) - a Simple Web Server, used by the end user to interact with the LLM and to manage the knowledge base

@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.1 (draft for review)
+**Version:** 0.2 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — no code has been written for the components marked *new*
 
@@ -21,23 +21,26 @@ Out of scope: implementation details below the level of modules and tables, and 
 
 ## 2. Architectural Principles
 
-1. **Nothing leaves the machine.** Documents, chunks, embeddings, questions, answers and conversations stay inside the cluster. The only deliberate exception is the internet search tool (section 10.3).
+1. **Nothing leaves the machine.** Documents, chunks, embeddings, questions, answers and conversations stay inside the cluster. The only deliberate exception is the internet search tool (section 10).
 2. **The model acts only through the `mcp-server`.** The LLM never touches a database, a file or the network directly; it can only request tool calls, which the `web-server` executes on the `mcp-server`.
-3. **One owner per database.** Each database has exactly one component that holds its credentials.
+3. **One owner per database.** Each database has exactly one component that holds its credentials. The only exception is the backup job, which reads all databases (section 6.5).
 4. **Authorisation is checked on the server side, twice for knowledge changes.** The `web-server` checks the profile, and the `mcp-server` checks it again.
 5. **Everything is logged.** Every MCP action and every interaction with the `web-server` produces an audit record.
-6. **Standard Kubernetes deployment.** Every server is a Kubernetes workload in the `local-models` namespace, deployable with raw manifests or Helm.
+6. **Standard Kubernetes deployment.** Every server is a Kubernetes workload in the `local-models` namespace, deployable with raw manifests or Helm. Network policies are enforced by Calico.
+7. **Offline by default.** Model files are preloaded; only the `mcp-server` may reach the internet, and only for internet search.
 
 ## 3. Components Overview
 
 | Component | Status | Technology | Responsibility |
 |---|---|---|---|
-| `web-server` | new | Java, Spring Boot; React front end | User interface, login (OIDC client), chat orchestration and tool-call loop, conversation history, audit log, housekeeping |
-| `mcp-server` | rewritten | Python, official MCP SDK | MCP tools for the LLM; administration API for the knowledge base; document ingestion pipeline (extraction, OCR, chunking, embeddings) |
+| `web-server` | new | Java, Spring Boot; React front end | User interface, login (OIDC client), chat orchestration and tool-call loop, conversation history, audit log, housekeeping, on-demand backups |
+| `mcp-server` | rewritten | Python, official MCP SDK | MCP tools for the LLM; administration API for the knowledge base; document ingestion pipeline (extraction, OCR, chunking, embeddings); housekeeping of its audit log |
 | `llm-server` | existing | vLLM, `Qwen/Qwen3-14B-AWQ` | Text generation with tool calling (OpenAI-compatible API) |
 | `embedding-server` | new | Hugging Face Text Embeddings Inference (CPU), `BAAI/bge-m3` | Embeddings for documents and search queries |
 | `vector-db-server` | new | PostgreSQL + pgvector | Databases `knowledge`, `webapp` and `keycloak` |
 | `auth-server` | new | Keycloak | Users, profiles (roles), passwords, login pages |
+| `backup` job | new | PostgreSQL client (`pg_dump`), Kubernetes Job | Backup of the three databases, created on demand by the `web-server` |
+| Calico | new (infrastructure) | Calico, installed with the `tigera-operator` Helm chart | Enforcement of Kubernetes network policies |
 
 ## 4. Architecture Diagram
 
@@ -45,12 +48,13 @@ Out of scope: implementation details below the level of modules and tables, and 
 flowchart LR
     browser["Browser<br/>(React UI)"]
 
-    subgraph cluster["Kubernetes namespace: local-models"]
+    subgraph cluster["Kubernetes namespace: local-models (Calico network policies)"]
         web["web-server<br/>Spring Boot"]
         auth["auth-server<br/>Keycloak"]
         llm["llm-server<br/>vLLM + Qwen3-14B-AWQ"]
         mcp["mcp-server<br/>MCP + Admin API"]
         emb["embedding-server<br/>TEI + bge-m3"]
+        bkp["backup Job<br/>pg_dump"]
         subgraph pg["vector-db-server (PostgreSQL + pgvector)"]
             dbk[("knowledge")]
             dbw[("webapp")]
@@ -58,23 +62,29 @@ flowchart LR
         end
     end
 
-    internet(("Internet"))
+    k8s["Kubernetes API"]
+    host[("Host folder<br/>backups")]
+    google(("Google search"))
 
-    browser -- "HTTPS / session cookie" --> web
+    browser -- "HTTP / session cookie" --> web
     browser -- "login pages (OIDC)" --> auth
     web -- "OIDC code flow, JWKS" --> auth
     web -- "chat completions" --> llm
     web -- "MCP tools/list, tools/call" --> mcp
     web -- "Admin API (themes, documents)" --> mcp
     web -- "JDBC" --> dbw
+    web -- "create backup Job" --> k8s
+    k8s --> bkp
+    bkp -- "pg_dump" --> pg
+    bkp --> host
     auth -- "JDBC" --> dbkc
     mcp -- "JDBC" --> dbk
     mcp -- "embeddings" --> emb
     mcp -- "JWKS (token validation)" --> auth
-    mcp -. "web_search only" .-> internet
+    mcp -. "web_search only (HTTPS)" .-> google
 ```
 
-Allowed communication paths (all other paths are blocked, see section 9.3):
+Allowed communication paths (all other paths are blocked by network policies, section 9.3):
 
 | From | To | Purpose |
 |---|---|---|
@@ -83,46 +93,55 @@ Allowed communication paths (all other paths are blocked, see section 9.3):
 | `web-server` | `auth-server` | OIDC token exchange, keys |
 | `web-server` | `llm-server` | Chat completions |
 | `web-server` | `mcp-server` | MCP endpoint and administration API |
-| `web-server` | `vector-db-server` (`webapp`) | Conversations, audit log |
-| `mcp-server` | `vector-db-server` (`knowledge`) | Knowledge base |
+| `web-server` | `vector-db-server` (`webapp`) | Conversations, audit log, backup records |
+| `web-server` | Kubernetes API | Create and watch backup Jobs |
+| `mcp-server` | `vector-db-server` (`knowledge`) | Knowledge base, MCP audit log |
 | `mcp-server` | `embedding-server` | Embeddings |
 | `mcp-server` | `auth-server` | Token validation keys |
-| `mcp-server` | Internet | Internet search tool only |
+| `mcp-server` | Internet (HTTPS 443) | Internet search tool only |
 | `auth-server` | `vector-db-server` (`keycloak`) | Keycloak data |
+| `backup` job | `vector-db-server` (all databases) | `pg_dump` |
 
 ## 5. Component Details
 
 ### 5.1 `web-server`
 
-**Back end** — Java (JDK 26), Spring Boot, built with Maven. Main modules:
+**Back end** — Java (JDK 26), Spring Boot, built with Maven in the project's single Maven module. Main modules:
 
 | Module | Responsibility |
 |---|---|
 | `security` | Spring Security OAuth2 **client** against Keycloak (authorisation code flow + PKCE). Session kept on the server (Backend-for-Frontend pattern): the browser only holds an `HttpOnly` session cookie; access and refresh tokens never reach the browser. Maps the Keycloak realm roles `user` and `administrator` to Spring authorities. CSRF protection enabled. |
 | `chat` | Chat orchestration: builds the prompt (system prompt + conversation history), calls the `llm-server`, runs the tool-call loop (section 6.2), streams the answer to the browser with Server-Sent Events, stores the conversation. |
 | `mcp` | MCP client using the official MCP Java SDK (streamable HTTP). Reads `tools/list` at start-up and on demand, converts each MCP tool into an OpenAI-style tool definition, executes `tools/call`. |
-| `knowledge` | Thin proxy for the `mcp-server` administration API (themes, document upload / list / status / removal). Restricted to `administrator`, except document and theme listing. |
+| `knowledge` | Thin proxy for the `mcp-server` administration API (themes, document upload / list / status / removal). Changes restricted to `administrator`. |
 | `conversations` | JPA repositories on the `webapp` database; schema managed with Flyway. A `user` reads only their own conversations; an `administrator` reads all. |
 | `audit` | Writes one audit record per interaction (section 9.4). |
-| `housekeeping` | `@Scheduled` task: deletes conversations older than `housekeeping.retention-days` (default 30). Schedule and retention are configurable. |
+| `housekeeping` | `@Scheduled` task: deletes conversations older than `housekeeping.conversation-retention-days` (default 30) and `webapp` audit records older than `housekeeping.audit-retention-days` (default 30). Schedule and retention are configurable. |
+| `backup` | On-demand backups (`administrator` only): creates a Kubernetes Job from a fixed template, follows its status, and lists the backups (section 6.5). |
 
 **Front end** — React single-page application (JavaScript, built with Vite), language `en-GB`, styles in reusable CSS files following `docs/dev/usability/brainplay-solutions-visual-style.md`. The production build is packaged inside the Spring Boot jar and served as static content, so there is a single `web-server` container. Main screens (to be prototyped before implementation):
 
 - Chat (with the list of the user's own conversations and the sources cited by each answer)
 - Knowledge base: themes and documents, with processing status (`administrator`; read-only list for `user`)
 - Conversations of all users (`administrator`)
+- Backups: create a backup, list backups with status and size (`administrator`)
 
 ### 5.2 `mcp-server`
 
-Python service, rewritten on top of the official MCP Python SDK. It exposes two entry points on the same pod, on separate paths:
+Python service, rewritten on top of the official MCP Python SDK. It exposes two entry points on the same pod, on separate paths.
 
-**MCP endpoint (`/mcp`, streamable HTTP)** — tools available to the LLM. All are read-only regarding the knowledge base:
+**MCP endpoint (`/mcp`, streamable HTTP)** — tools available to the LLM. None of them changes the knowledge base:
 
 | Tool | Parameters | Result |
 |---|---|---|
 | `list_themes` | — | Themes with description and number of `ready` documents |
 | `search_knowledge` | `query`, `themes` (optional list), `top_k` (optional, capped) | Most relevant chunks, each with text, score, document name, theme and location (page / section) |
-| `web_search` | `query` | Search results (title, URL, snippet) |
+| `web_search` | `query` | Search results from Google (title, URL, snippet) |
+| `list_files` | `subfolder` (optional) | Files in the code folder |
+| `read_file` | `filename` | Content of a file in the code folder |
+| `generate_code` | `filename`, `content` | Writes a file in the code folder |
+
+The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from the current server. Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
 
 **Administration API (`/admin/api`, REST/JSON)** — used only by the `web-server`, never listed in `tools/list`:
 
@@ -144,43 +163,50 @@ Python service, rewritten on top of the official MCP Python SDK. It exposes two 
 5. Embeddings requested in batches from the `embedding-server`.
 6. Chunks and embeddings written in one transaction; status set to `ready`. Any failure sets status `error` with the message, and partial chunks are discarded.
 
-**Logging** — every MCP call and every administration request is written to the `mcp_audit_log` table and to the container's standard output (JSON lines).
+**Internet search** — `web_search` calls Google through a provider interface (`SearchProvider`), so the provider can be replaced without changing the tool. The Google credentials (API key and search engine id) come from a Kubernetes Secret. See section 10 for the status of Google's search API.
 
-The current Flask tools (`list_files`, `read_file`, `generate_code`) are not part of this architecture; see open question Q1.
+**Logging and housekeeping** — every MCP call and every administration request is written to the `mcp_audit_log` table and to the container's standard output (JSON lines). A scheduled task in the `mcp-server` deletes `mcp_audit_log` records older than the audit retention (default 30 days, the same configuration value as the `web-server`). It runs in the `mcp-server` because it owns the `knowledge` database.
 
 ### 5.3 `llm-server`
 
-Unchanged: vLLM serving `Qwen/Qwen3-14B-AWQ` with `--enable-auto-tool-choice --tool-call-parser=hermes`. vLLM returns tool calls but does not execute them; the `web-server` executes them (section 6.2).
+vLLM serving `Qwen/Qwen3-14B-AWQ` with `--enable-auto-tool-choice --tool-call-parser=hermes`. vLLM returns tool calls but does not execute them; the `web-server` executes them (section 6.2). Changes from today:
 
-Context window: `--max-model-len=8192`. With the system prompt, conversation history and retrieved chunks this is tight. The `web-server` therefore keeps only the most recent turns that fit a configurable token budget, and `search_knowledge` returns at most `top_k` chunks (default 5). See open question Q3.
+- **Service type `ClusterIP`.** Only reachable inside the cluster. The console chat apps reach it with `kubectl -n local-models port-forward svc/llm-server 8987:8000`.
+- **Offline.** The model files are preloaded on the host cache volume, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
 
-The service is currently a `LoadBalancer` on `localhost:8987`, used by the console chat apps. In the target architecture only the `web-server` needs it; see open question Q4.
+Context window: `--max-model-len=8192` (unchanged for now). With the system prompt, conversation history and retrieved chunks this is tight, so the `web-server` keeps only the most recent turns that fit a configurable token budget, and `search_knowledge` returns at most `top_k` chunks (default 5).
 
 ### 5.4 `embedding-server`
 
-Hugging Face **Text Embeddings Inference** (CPU image) serving `BAAI/bge-m3` (1024-dimension dense vectors, multilingual, up to 8192 tokens per input). Runs on the CPU by default so that it never competes with the LLM for the 16 GB of dedicated VRAM; moving it to the GPU is a deployment setting (it would require lowering the LLM `--gpu-memory-utilization` to about 0.70). The model files are cached on a host volume, like the LLM cache. `ClusterIP` only.
+Hugging Face **Text Embeddings Inference** (CPU image) serving `BAAI/bge-m3` (1024-dimension dense vectors, multilingual, up to 8192 tokens per input). Runs on the CPU so that it never competes with the LLM for the 16 GB of dedicated VRAM; moving it to the GPU is a deployment setting (it would require lowering the LLM `--gpu-memory-utilization` to about 0.70). The model files are preloaded on a host volume and the server runs offline. `ClusterIP` only.
 
 ### 5.5 `vector-db-server`
 
-PostgreSQL with the pgvector extension (`pgvector/pgvector` image), deployed as a **StatefulSet** with a persistent volume claim. An init script creates the three databases and their users:
+PostgreSQL with the pgvector extension (`pgvector/pgvector` image), deployed as a **StatefulSet** with a persistent volume claim. An init script creates the databases and users:
 
-| Database | Owner user | Used by |
+| Database / user | Access | Used by |
 |---|---|---|
-| `knowledge` | `mcp` | `mcp-server` |
-| `webapp` | `webapp` | `web-server` |
-| `keycloak` | `keycloak` | `auth-server` |
+| `knowledge` / `mcp` | owner | `mcp-server` |
+| `webapp` / `webapp` | owner | `web-server` |
+| `keycloak` / `keycloak` | owner | `auth-server` |
+| all / `backup` | read only (`pg_read_all_data`) | `backup` job |
 
-Each user can only connect to its own database (`pg_hba.conf` and `REVOKE CONNECT … FROM PUBLIC`). Passwords come from Kubernetes Secrets. `ClusterIP` only.
+Each user can only connect to its own database (`pg_hba.conf` and `REVOKE CONNECT … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. Passwords come from Kubernetes Secrets. `ClusterIP` only.
 
 ### 5.6 `auth-server`
 
-Keycloak, using the `keycloak` database. The realm `local-models` is imported at start-up from a versioned JSON file (without passwords), containing:
+Keycloak, using the `keycloak` database. The realm `local-models` is imported at start-up from a versioned JSON file, containing:
 
 - Realm roles `user` and `administrator` (`administrator` is a composite that includes `user`).
 - Client `web-server` (confidential, authorisation code + PKCE, redirect URI of the `web-server`).
-- Password policy and brute-force protection.
+- Password policy, brute-force protection, and event storage with an expiration of 30 days (aligned with the audit retention).
+- The **first administrator** account. Its user name and temporary password are not in the file: they are placeholders filled from environment variables bound to a Kubernetes Secret created at installation. The password must be changed at first login.
 
-The first administrator account is created at installation from a Kubernetes Secret (see open question Q5). Keycloak is exposed to the browser for the login pages only; its administration console is restricted (see section 9.2). Keycloak makes no outbound internet calls.
+Keycloak is exposed to the browser for the login pages only; its administration console is restricted (section 9.2). Keycloak makes no outbound internet calls.
+
+### 5.7 Calico
+
+Calico is installed in the cluster with the official `tigera-operator` Helm chart; its values are kept in the repository (section 11). It enforces the `NetworkPolicy` objects of section 9.3. Its compatibility with the Docker Desktop Kubernetes cluster must be checked first (section 10).
 
 ## 6. Main Flows
 
@@ -229,7 +255,7 @@ sequenceDiagram
 
 The loop repeats while the LLM returns tool calls, up to a configurable limit (default 5 rounds), to avoid endless loops.
 
-**Theme restriction.** The LLM chooses which themes to search. When the user asks for a subset of themes, the system prompt tells the model to pass exactly those themes in `themes`. As a safeguard, the `web-server` records the restriction for the conversation and checks every `search_knowledge` call before running it; a call outside the allowed themes is narrowed to them (see open question Q6 on how the restriction is captured).
+**Theme restriction.** The LLM chooses which themes to search. When the user asks, in the message, to use only some themes, the LLM interprets that request and passes those themes in the `themes` parameter of `search_knowledge`. The system prompt instructs the model to do so and to call `list_themes` when it needs the theme names. There is no separate theme selector in the user interface.
 
 ### 6.3 Document upload
 
@@ -253,7 +279,40 @@ sequenceDiagram
 
 ### 6.4 Housekeeping
 
-A scheduled task in the `web-server` (default cron `0 0 3 * * *`, every day at 03:00) deletes, in one transaction, the conversations whose last message is older than `housekeeping.retention-days` (default 30), with their messages and sources. It writes one audit record with the number of conversations deleted. The web-server runs a single replica; if it is ever scaled out, the task must take a database lock first so only one replica runs it.
+| Task | Runs in | Deletes | Default |
+|---|---|---|---|
+| Conversations | `web-server` | Conversations whose last message is older than `conversation-retention-days`, with their messages and sources | 30 days |
+| `web-server` audit | `web-server` | `webapp.audit_log` records older than `audit-retention-days` | 30 days |
+| MCP audit | `mcp-server` | `knowledge.mcp_audit_log` records older than `audit-retention-days` | 30 days |
+| Keycloak events | `auth-server` | Login events (Keycloak's own event expiration) | 30 days |
+
+The `web-server` and `mcp-server` tasks run every day (default cron `0 0 3 * * *`, configurable), each in one transaction, and write one audit record with the number of records deleted. Both servers run a single replica; if one is ever scaled out, its task must take a database lock first so that only one replica runs it.
+
+### 6.5 Backup on demand
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (administrator)
+    participant W as web-server
+    participant K as Kubernetes API
+    participant J as backup Job
+    participant P as vector-db-server
+    participant H as Host folder
+    B->>W: POST /api/backups
+    W->>W: check role administrator, audit, insert backup (status running)
+    W->>K: create Job from fixed template
+    K->>J: start pod
+    J->>P: pg_dump knowledge, webapp, keycloak
+    J->>H: write backup-<timestamp>/ (3 dump files)
+    W->>K: watch Job status
+    W->>W: backup status completed (or failed + message), size
+    B->>W: GET /api/backups (list with status)
+```
+
+- The `web-server` service account has a Kubernetes `Role` that only allows creating, reading and deleting Jobs in the `local-models` namespace. The Job template is fixed in the `web-server` configuration; the request carries no parameters, so the user cannot change what the Job runs.
+- The Job uses the read-only `backup` database user and writes the dumps (custom format, compressed) to a host folder mounted as a volume (default `C:\work\local-models-backups`).
+- Only one backup can run at a time.
+- Restoring a backup is a documented manual procedure (`pg_restore`), not a web-server feature (see open question Q2).
 
 ## 7. Data Model
 
@@ -266,31 +325,35 @@ A scheduled task in the `web-server` (default cron `0 0 3 * * *`, every day at 0
 | `chunks` | `id`, `document_id` (`ON DELETE CASCADE`), `chunk_index`, `text`, `page` / `section`, `token_count`, `embedding vector(1024)` |
 | `mcp_audit_log` | `id`, `timestamp`, `entry_point` (`mcp` / `admin`), `user_name`, `action`, `parameters` (`jsonb`), `result`, `duration_ms` |
 
-Indexes: HNSW index on `chunks.embedding` with cosine distance; `documents(theme_id, status)`; unique `documents(theme_id, sha256)` to reject duplicate uploads. Removing a document removes its chunks through the cascade.
+Indexes: HNSW index on `chunks.embedding` with cosine distance; `documents(theme_id, status)`; unique `documents(theme_id, sha256)` to reject duplicate uploads; `mcp_audit_log(timestamp)` for the housekeeping. Removing a document removes its chunks through the cascade.
 
 ### 7.2 `webapp` database (owner: `web-server`)
 
 | Table | Main columns |
 |---|---|
-| `conversations` | `id`, `user_name`, `title`, `created_at`, `last_message_at`, `theme_restriction` (`jsonb`, nullable) |
+| `conversations` | `id`, `user_name`, `title`, `created_at`, `last_message_at` |
 | `messages` | `id`, `conversation_id` (`ON DELETE CASCADE`), `role` (`user` / `assistant` / `tool`), `content`, `created_at` |
 | `message_sources` | `id`, `message_id` (`ON DELETE CASCADE`), `document_id`, `document_name`, `theme`, `page`, `score` |
 | `audit_log` | `id`, `timestamp`, `user_name`, `profile`, `action`, `target`, `result`, `client_ip` |
+| `backups` | `id`, `requested_by`, `requested_at`, `finished_at`, `status` (`running` / `completed` / `failed`), `folder`, `size_bytes`, `error_message` |
 
-`message_sources` stores the document name as well as its id, so an answer still shows its sources after the document has been removed.
+`message_sources` stores the document name as well as its id, so an answer still shows its sources after the document has been removed. Indexes on `conversations(user_name, last_message_at)` and `audit_log(timestamp)`.
 
 ## 8. Configuration
 
-All configuration is in standard `.yaml` / `.properties` files, overridden in Kubernetes by ConfigMaps (settings) and Secrets (passwords, client secrets).
+All configuration is in standard `.yaml` / `.properties` files, overridden in Kubernetes by ConfigMaps (settings) and Secrets (passwords, keys, client secrets).
 
 | Component | File | Main settings |
 |---|---|---|
-| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.history-token-budget`, `housekeeping.retention-days` (30), `housekeeping.cron`, OIDC issuer and client, `webapp` datasource |
-| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `web-search` provider |
+| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
+| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `web-search.provider` (`google`), `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
-| `auth-server` | realm JSON | roles, client, password policy |
+| `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
+| Calico | Helm values | operator and network settings |
 
-The maximum upload size must be the same in the `web-server` (Spring multipart limit) and the `mcp-server`; both read it from the same ConfigMap value.
+Values shared by several components (maximum upload size, audit retention) are defined once in a common ConfigMap and read by each of them.
+
+Secrets: database passwords, Keycloak client secret, first administrator credentials, Google search API key and engine id.
 
 ## 9. Security
 
@@ -299,6 +362,7 @@ The maximum upload size must be the same in the `web-server` (Spring multipart l
 - Users authenticate in Keycloak; the `web-server` holds the session (section 5.1).
 - The `web-server` sends the user's **access token** (JWT) to the `mcp-server` on every call, on both entry points. The `mcp-server` validates its signature against the Keycloak keys, and uses the user name for the audit log and the roles for authorisation. For every change to the knowledge base it requires the role `administrator`, independently of the check already done by the `web-server`.
 - The `mcp-server` only accepts tokens issued for the `web-server` client (audience check).
+- Backups and the conversations of other users are restricted to `administrator` in the `web-server`.
 
 ### 9.2 Exposure
 
@@ -306,74 +370,94 @@ The maximum upload size must be the same in the `web-server` (Spring multipart l
 |---|---|---|
 | `web-server` | `LoadBalancer` (localhost) | The PC's browser |
 | `auth-server` | `LoadBalancer` (localhost) | The PC's browser (login pages); admin console allowed only from `localhost` |
-| `llm-server` | `LoadBalancer` today (see Q4) | The PC (console chat apps) |
-| `mcp-server`, `embedding-server`, `vector-db-server` | `ClusterIP` | Inside the cluster only |
+| `llm-server`, `mcp-server`, `embedding-server`, `vector-db-server` | `ClusterIP` | Inside the cluster only (`kubectl port-forward` for development) |
 
 Docker Desktop binds `LoadBalancer` services to `localhost`, so nothing is published on the local network unless explicitly configured.
 
 ### 9.3 Network policies
 
-Kubernetes `NetworkPolicy` objects enforce the paths of section 4: default deny for ingress and egress in the namespace, then explicit allow rules per path. Only the `mcp-server` has egress to the internet (for `web_search`), and the `llm-server` / `embedding-server` only while downloading models (see Q7). Note: the Docker Desktop default network plugin does not enforce NetworkPolicies; enforcing them requires a plugin such as Calico (see Q8).
+Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTPS (443), for `web_search`. The open-source Calico policies match IP addresses, not domain names, so this rule cannot be limited to Google's domains; every outgoing request is still logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
 
 ### 9.4 Auditing
 
-| Source | What is logged | Where |
-|---|---|---|
-| `web-server` | Login, logout, every chat request, every knowledge operation, every administration action, housekeeping runs | `webapp.audit_log` + stdout |
-| `mcp-server` | Every MCP tool call and every administration API request, with parameters, result and duration | `knowledge.mcp_audit_log` + stdout |
-| `auth-server` | Login events, failed logins | Keycloak events (stored in `keycloak`) |
-
-Audit records are not affected by the conversation housekeeping. Their retention is open question Q9.
+| Source | What is logged | Where | Retention |
+|---|---|---|---|
+| `web-server` | Login, logout, every chat request, every knowledge operation, every administration action, backups, housekeeping runs | `webapp.audit_log` + stdout | 30 days (configurable) |
+| `mcp-server` | Every MCP tool call (including every internet search query) and every administration API request, with parameters, result and duration | `knowledge.mcp_audit_log` + stdout | 30 days (configurable) |
+| `auth-server` | Login events, failed logins | Keycloak events (`keycloak` database) | 30 days |
 
 ## 10. Risks and Constraints
 
-1. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
-2. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
-3. **Internet search.** The `web_search` tool sends the query text to an external search provider; this is the only flow where information leaves the machine. Queries are currently not filtered (decision of the product owner); all of them are logged.
-4. **Single node.** One PC, one GPU: no high availability. The database volume must be backed up (see Q10).
-5. **Theme restriction relies partly on the LLM.** Mitigated by the server-side check in section 6.2.
+1. **Google search API.** Google's Custom Search JSON API, the usual self-service way to call Google search, is reported to be closed to new customers since January 2026 and to stop working for all customers on **1 January 2027**. Its replacement (Vertex AI Search) only searches up to 50 chosen domains; full-web search requires contacting Google. Any access to Google results must be confirmed before implementation (see open question Q1). The `SearchProvider` interface keeps this decision isolated.
+2. **Calico on Docker Desktop.** Docker Desktop's Kubernetes ships with its own network setup, and installing Calico on it is not an officially supported configuration. It must be tested first (proof of concept in a disposable cluster) before being part of the deployment manual.
+3. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
+4. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
+5. **Internet search.** `web_search` sends the query text to Google; this is the only flow where information leaves the machine. Queries are not filtered (decision of the product owner); all of them are logged.
+6. **Code-folder tools.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user. Mitigated by the path check (section 5.2) and the audit log; see open question Q3.
+7. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
+8. **Backups contain everything.** The backup folder holds all documents, conversations and the Keycloak data (password hashes). It must be protected like the database itself.
+9. **Single node.** One PC, one GPU: no high availability.
 
 ## 11. Repository Layout (proposed)
 
 | Path | Content |
 |---|---|
+| `pom.xml` | Single Maven module: console chat apps and `web-server` |
+| `src/java/org/jalopesx/chat/…`, `src/java/org/jalopesx/model/…` | Existing console chat apps (unchanged) |
 | `src/java/org/jalopesx/web/…` | `web-server` back end (Spring Boot) |
-| `src/main/resources/` | `application.yaml`, built React assets, HTML/JS snippets |
-| `src/web-ui/` | React front-end sources (Vite project) |
-| `src/python/mcp-server/` | `mcp-server` (MCP endpoint, admin API, ingestion worker) |
-| `src/infra/k8s/<server>/`, `src/infra/helm/<server>/` | Manifests and charts for `web-server`, `mcp-server`, `embedding-server`, `vector-db-server`, `auth-server`, `llm-server` |
-| `src/infra/docker/<server>/` | Dockerfiles for the images built locally |
+| `src/main/resources/` | `application.yaml`, built React assets, HTML/JS snippets, backup Job template |
+| `src/web-ui/` | React front-end sources (Vite project), built by Maven |
+| `src/python/mcp-server/` | `mcp-server` (MCP endpoint, admin API, ingestion worker, housekeeping) |
+| `src/infra/k8s/<component>/`, `src/infra/helm/<component>/` | Manifests and Helm charts for `web-server`, `mcp-server`, `embedding-server`, `vector-db-server`, `auth-server`, `llm-server`, network policies, and Calico (Helm values for `tigera-operator`) |
+| `src/infra/docker/<component>/` | Dockerfiles for the images built locally (`web-server`, `mcp-server` with Tesseract, `backup`) |
+| `src/bin/` | Scripts, including the model preload script |
 | `config/` | Keycloak realm JSON, database init SQL, default configuration files |
 | `src/test/java/…`, `src/python/test_*.py` | Automated tests |
 
-The existing console chat apps (`src/java/org/jalopesx/chat`, `src/python/chat_app.py`) stay unchanged. Moving to Spring Boot changes `pom.xml` (packaging as a Spring Boot jar alongside the existing chat jar); see Q11.
+With a single Maven module, the build produces two jars: the existing console chat jar (shade plugin) and the `web-server` Spring Boot jar.
 
 ## 12. Deployment
 
-All workloads in the `local-models` namespace, in this start order:
+All workloads in the `local-models` namespace, in this order:
 
-1. `vector-db-server` (StatefulSet + PVC)
-2. `auth-server` (needs `keycloak` database)
-3. `embedding-server`, `llm-server` (model downloads on first start)
-4. `mcp-server` (needs `knowledge` database, `embedding-server`, `auth-server`)
-5. `web-server` (needs all of the above)
+1. **Calico** (`tigera-operator` Helm chart, cluster-wide) and the network policies.
+2. **Model preload**: a script in `src/bin/` downloads `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder, once, before installation (the only step that needs the internet).
+3. `vector-db-server` (StatefulSet + PVC), with the database Secrets.
+4. `auth-server`, with the first administrator Secret.
+5. `embedding-server`, `llm-server` (offline, from the preloaded cache).
+6. `mcp-server` (needs `knowledge` database, `embedding-server`, `auth-server`, Google Secret).
+7. `web-server` (needs all of the above; service account and `Role` for backup Jobs).
 
 Readiness probes make each component wait for its dependencies. The Kubernetes deployment manual (`docs/dev/k8s-deployment/k8s-deployment-en-GB.md`) will be updated when the components are implemented.
 
-## 13. Open Questions
+## 13. Decision Log
+
+| # | Decision |
+|---|---|
+| D1 | Vector database: PostgreSQL + pgvector |
+| D2 | Embedding model: `bge-m3`, on the CPU, in an `embedding-server` |
+| D3 | `mcp-server` implements the real MCP protocol, with a separate administration API not visible to the LLM |
+| D4 | The `web-server` orchestrates the tool-call loop |
+| D5 | All knowledge operations go through the `mcp-server`; the `web-server` uses the `webapp` database directly |
+| D6 | Users and profiles in Keycloak; first administrator from a Kubernetes Secret at installation |
+| D7 | `web-server`: Spring Boot + React; single Maven module |
+| D8 | Conversations: a `user` sees their own, an `administrator` sees all; deleted after 30 days (configurable) |
+| D9 | Audit records: 30 days (configurable), deleted by the housekeeping tasks |
+| D10 | Themes: chosen by the LLM, which also interprets user requests to restrict them |
+| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept |
+| D12 | Internet search provider: Google (see risk 1) |
+| D13 | `--max-model-len` stays at 8192 for now |
+| D14 | `llm-server` becomes `ClusterIP` |
+| D15 | Model files preloaded; `llm-server` and `embedding-server` run offline |
+| D16 | Calico enforces network policies, installed with Helm |
+| D17 | Backups on demand by an administrator in the `web-server` |
+
+## 14. Open Questions
 
 | # | Question |
 |---|---|
-| Q1 | The current `mcp-server` tools `list_files`, `read_file` and `generate_code` read and write the repository's `src` folder. Keep them as MCP tools (they let the LLM change files) or remove them? |
-| Q2 | Which internet search provider for `web_search`? Options: a self-hosted SearXNG instance in the cluster (queries go out from SearXNG to several engines), or a search API (needs an API key and sends queries to that company). |
-| Q3 | Raise `--max-model-len` (e.g. to 16384) if VRAM allows, to give more room for history and knowledge? |
-| Q4 | Keep `llm-server` as a `LoadBalancer` for the console chat apps, or make it `ClusterIP` so only the `web-server` can reach it? |
-| Q5 | Creation of the first administrator: from a Kubernetes Secret at installation (proposed), or manually in the Keycloak console? |
-| Q6 | How the user restricts themes: only in the message text (the LLM interprets it), or also with a theme selector in the chat screen that the `web-server` enforces? |
-| Q7 | Models are downloaded from Hugging Face on first start. Allow that egress, or pre-load the model files on the host volume so the cluster never needs the internet (except `web_search`)? |
-| Q8 | Install Calico (or similar) so that NetworkPolicies are enforced on Docker Desktop? |
-| Q9 | Retention period for audit logs (MCP and `web-server`)? |
-| Q10 | Backups of the PostgreSQL volume: scheduled `pg_dump` to a host folder? |
-| Q11 | One Maven module for both the console chat apps and the `web-server`, or a separate Maven module for the `web-server`? |
+| Q1 | Google search access: the self-service Custom Search JSON API is reported closed to new customers and ending on 1 January 2027. Options: (a) Google's full-web search through a direct agreement with Google; (b) Vertex AI Search limited to up to 50 chosen sites; (c) a third-party API that returns Google results (paid, sends queries to that company); (d) another search engine. |
+| Q2 | Should backups also be **restorable** and **downloadable** from the `web-server`, or is a manual restore procedure enough? |
+| Q3 | Which profiles may use `generate_code` (writing files)? All users, or only `administrator`? |
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*
