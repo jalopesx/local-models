@@ -1,0 +1,4 @@
+dimensions: 1024
+100 chunks (~500 tokens each), batch 8: 93.0 s (1.08 chunks/s)
+100 chunks (~500 tokens each), batch 16: 88.9 s (1.12 chunks/s)
+query latency: median 48 ms, max 53 ms
