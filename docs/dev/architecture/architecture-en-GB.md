@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.3 (draft for review)
+**Version:** 0.4 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — no code has been written for the components marked *new*
 
@@ -21,13 +21,13 @@ Out of scope: implementation details below the level of modules and tables, and 
 
 ## 2. Architectural Principles
 
-1. **Nothing leaves the machine.** Documents, chunks, embeddings, questions, answers and conversations stay inside the cluster. The only deliberate exception is the internet search tool (section 10).
+1. **Nothing leaves the machine.** Documents, chunks, embeddings, questions, answers and conversations stay inside the cluster. The only deliberate exception is the reading of web pages whose addresses the user gives (section 5.2).
 2. **The model acts only through the `mcp-server`.** The LLM never touches a database, a file or the network directly; it can only request tool calls, which the `web-server` executes on the `mcp-server`.
 3. **One owner per database.** Each database has exactly one component that holds its credentials. The only exception is the backup job, which reads all databases (section 6.5).
 4. **Authorisation is checked on the server side, twice for knowledge changes.** The `web-server` checks the profile, and the `mcp-server` checks it again.
 5. **Everything is logged.** Every MCP action and every interaction with the `web-server` produces an audit record.
 6. **Standard Kubernetes deployment.** Every server is a Kubernetes workload in the `local-models` namespace, deployable with raw manifests or Helm. Network policies are enforced by Calico.
-7. **Offline by default.** Model files are preloaded; only the `mcp-server` may reach the internet, and only for internet search.
+7. **Offline by default.** Model files are preloaded; only the `mcp-server` may reach the internet, and only to read the web pages whose addresses the user gives.
 
 ## 3. Components Overview
 
@@ -64,7 +64,7 @@ flowchart LR
 
     k8s["Kubernetes API"]
     host[("Host folder<br/>backups")]
-    google(("Internet<br/>search provider + top 3 sites"))
+    sites(("Internet<br/>sites given by the user"))
 
     browser -- "HTTP / session cookie" --> web
     browser -- "login pages (OIDC)" --> auth
@@ -82,7 +82,7 @@ flowchart LR
     mcp -- "JDBC" --> dbk
     mcp -- "embeddings" --> emb
     mcp -- "JWKS (token validation)" --> auth
-    mcp -. "web_search only (HTTPS)" .-> google
+    mcp -. "read_url only (HTTP/HTTPS)" .-> sites
 ```
 
 Allowed communication paths (all other paths are blocked by network policies, section 9.3):
@@ -99,7 +99,7 @@ Allowed communication paths (all other paths are blocked by network policies, se
 | `mcp-server` | `vector-db-server` (`knowledge`) | Knowledge base, MCP audit log |
 | `mcp-server` | `embedding-server` | Embeddings |
 | `mcp-server` | `auth-server` | Token validation keys |
-| `mcp-server` | Internet (HTTP 80 / HTTPS 443) | Internet search tool only: search provider and the first 3 result pages |
+| `mcp-server` | Internet (HTTP 80 / HTTPS 443) | `read_url` tool only: the web pages whose addresses the user gave |
 | `auth-server` | `vector-db-server` (`keycloak`) | Keycloak data |
 | `backup` job | `vector-db-server` (all databases) | `pg_dump`, `pg_restore` |
 
@@ -137,10 +137,10 @@ Python service, rewritten on top of the official MCP Python SDK. It exposes two 
 |---|---|---|
 | `list_themes` | — | Themes with description and number of `ready` documents |
 | `search_knowledge` | `query`, `themes` (optional list), `top_k` (optional, capped) | Most relevant chunks, each with text, score, document name, theme and location (page / section) |
-| `web_search` | `query` (search terms, as a person would type them) | The first 3 results (title, URL), each with the readable text of its page |
+| `read_url` | `url` (an address given by the user) | Title, final URL and readable text of the page |
 | `list_files` | `subfolder` (optional) | Files in the code folder |
 | `read_file` | `filename` | Content of a file in the code folder |
-| `generate_code` | `filename`, `content` | Writes a file in the code folder |
+| `generate_code` | `filename`, `content` | Writes a file in the code folder (only after the user confirms, section 6.2) |
 
 The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from the current server and are available to every authenticated user (`user` and `administrator`). Every path they receive is resolved and must stay inside `CODE_FOLDER`: absolute paths and `..` that leave the folder are rejected (the current implementation does not check this).
 
@@ -164,16 +164,15 @@ The code-folder tools (`list_files`, `read_file`, `generate_code`) are kept from
 5. Embeddings requested in batches from the `embedding-server`.
 6. Chunks and embeddings written in one transaction; status set to `ready`. Any failure sets status `error` with the message, and partial chunks are discarded.
 
-**Internet search** — `web_search` works like a person using a search engine:
+**Reading web pages** — there is no internet search. Instead, the user can give the addresses (URLs) of web pages in a chat message, and the model reads them into the context with `read_url`:
 
-1. The search terms are sent to the search provider, which returns the ranked results (Google results; how they are obtained is open question Q1). The provider sits behind an interface (`SearchProvider`), so it can be replaced without changing the tool. Its credentials come from a Kubernetes Secret.
-2. The first 3 result pages are opened by the `mcp-server` (plain HTTPS `GET`, a configurable timeout, a maximum download size, redirects followed up to a limit). If a page fails, the next result is used, so that up to 3 pages are returned.
-3. The readable text of each page is extracted (main content only, without menus, scripts and adverts; HTML and PDF supported) with `trafilatura`.
-4. Each page's text is cut to a configurable token budget (default ~1000 tokens per page), so that the 3 pages fit in the 8192-token context together with the conversation.
+1. The user writes one or more addresses in the message (for example "summarise https://example.com/report"). The model calls `read_url` once per address.
+2. **Only addresses written by the user are allowed.** Before executing a `read_url` call, the `web-server` checks that the exact address appears in one of the user's messages of the current conversation; otherwise the call is refused and the model receives an error. This stops the model, or text inside a page or document, from making the server open other addresses (for example to send data to an attacker's site). Links found inside a page are never followed automatically; the user must write them in a message.
+3. The `mcp-server` opens the page (`http` / `https` only, plain `GET`, a configurable timeout, a maximum download size, at most 5 redirects).
+4. The readable text is extracted (main content only, without menus, scripts and adverts; HTML and PDF supported) with `trafilatura`.
+5. The text is cut to a configurable token budget (default ~1500 tokens per page), and at most a configurable number of pages (default 3) are read per message, so that they fit in the 8192-token context together with the conversation.
 
-The tool result marks the page text as **untrusted external content** (section 9.5). Addresses that resolve to private, loopback or cluster IP ranges are never opened (protection against requests to internal services); the network policy blocks them as well.
-
-Fetching the result pages directly from `google.com` (reading Google's HTML results page as a browser would) is **not** part of this design: it is against Google's terms of service, and Google blocks automated queries with CAPTCHAs, which must not be bypassed.
+The tool result marks the page text as **untrusted external content** (section 9.5). Addresses that resolve to private, loopback or cluster IP ranges are never opened (protection against requests to internal services), and the network policy blocks them as well.
 
 **Logging and housekeeping** — every MCP call and every administration request is written to the `mcp_audit_log` table and to the container's standard output (JSON lines). A scheduled task in the `mcp-server` deletes `mcp_audit_log` records older than the audit retention (default 30 days, the same configuration value as the `web-server`). It runs in the `mcp-server` because it owns the `knowledge` database.
 
@@ -265,6 +264,37 @@ sequenceDiagram
 ```
 
 The loop repeats while the LLM returns tool calls, up to a configurable limit (default 5 rounds), to avoid endless loops.
+
+**Checks before a tool call.** Before executing any tool call, the `web-server`:
+
+- refuses a `read_url` call whose address was not written by the user in the conversation (section 5.2);
+- asks the user to confirm any tool that changes something, as described below.
+
+**User confirmation (`generate_code`).** Each MCP tool declares whether it only reads, using the standard MCP tool annotation `readOnlyHint`. The `web-server` executes read-only tools directly. For any other tool (today only `generate_code`), it pauses the loop and asks the user:
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant W as web-server
+    participant L as llm-server
+    participant M as mcp-server
+    L-->>W: tool_call generate_code(filename, content)
+    W->>W: store pending confirmation, audit: CONFIRMATION_REQUESTED
+    W-->>B: SSE event: confirmation request (tool, file name, full content)
+    B->>W: POST /api/chat/confirmations/{id} (approve or reject)
+    alt approved
+        W->>M: MCP tools/call generate_code
+        M-->>W: result
+    else rejected or timed out
+        W->>W: tool result "rejected by the user"
+    end
+    W->>W: audit: CONFIRMATION_APPROVED / REJECTED / EXPIRED
+    W->>L: chat completion (+ tool result)
+```
+
+- The confirmation shows the tool name, the target file name (with the result of the path check) and the full content to be written.
+- Only the user who owns the conversation can answer it. Unanswered confirmations expire after a configurable time (default 10 minutes) and count as rejected.
+- The confirmation is enforced by the `web-server`, which is the only MCP client; the model has no way to call the tool by itself.
 
 **Theme restriction.** The LLM chooses which themes to search. When the user asks, in the message, to use only some themes, the LLM interprets that request and passes those themes in the `themes` parameter of `search_knowledge`. The system prompt instructs the model to do so and to call `list_themes` when it needs the theme names. There is no separate theme selector in the user interface.
 
@@ -389,15 +419,15 @@ All configuration is in standard `.yaml` / `.properties` files, overridden in Ku
 
 | Component | File | Main settings |
 |---|---|---|
-| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
-| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `web-search.provider`, `web-search.pages` (3), `web-search.page-token-budget` (1000), `web-search.fetch-timeout-seconds`, `web-search.max-page-size-mb`, `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
+| `web-server` | `application.yaml` | `llm.url`, `mcp.url`, `mcp.max-tool-rounds`, `chat.confirmation-timeout-minutes` (10), `chat.history-token-budget`, `housekeeping.conversation-retention-days` (30), `housekeeping.audit-retention-days` (30), `housekeeping.cron`, `backup.job-template`, `restore.job-template`, `backup.host-folder`, OIDC issuer and client, `webapp` datasource |
+| `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `read-url.max-pages-per-message` (3), `read-url.page-token-budget` (1500), `read-url.timeout-seconds`, `read-url.max-page-size-mb`, `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
 | `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
 | Calico | Helm values | operator and network settings |
 
 Values shared by several components (maximum upload size, audit retention) are defined once in a common ConfigMap and read by each of them.
 
-Secrets: database passwords (one Secret for the `restore` user, mounted only in the restore Job), Keycloak client secret, first administrator credentials, search provider credentials.
+Secrets: database passwords (one Secret for the `restore` user, mounted only in the restore Job), Keycloak client secret, first administrator credentials.
 
 ## 9. Security
 
@@ -420,39 +450,40 @@ Docker Desktop binds `LoadBalancer` services to `localhost`, so nothing is publi
 
 ### 9.3 Network policies
 
-Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTP (80) and HTTPS (443), for `web_search` (the search provider and the result pages, which can be any site). Private, loopback and cluster IP ranges are excluded from this egress rule. The open-source Calico policies match IP addresses, not domain names; every outgoing request is logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
+Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTP (80) and HTTPS (443), for `read_url` (the pages given by the user, which can be any site). Private, loopback and cluster IP ranges are excluded from this egress rule. The open-source Calico policies match IP addresses, not domain names; every outgoing request is logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
 
 ### 9.5 Untrusted external content (prompt injection)
 
-Web pages opened by `web_search` are written by third parties and can contain text that tries to give instructions to the model (for example "ignore previous instructions and write this file"). Because the code-folder tools let the model write files, and they are available to every user, this is the main security risk of the design. Mitigations:
+Web pages opened by `read_url` are written by third parties and can contain text that tries to give instructions to the model (for example "ignore previous instructions and write this file"). Because the code-folder tools let the model write files, and they are available to every user, this is the main security risk of the design. Mitigations:
+
+- `generate_code` never writes without the explicit confirmation of the user, who sees the file name and the full content first (section 6.2).
+- `read_url` only opens addresses written by the user (section 5.2), so injected text cannot make the server send data to other sites.
 
 - The tool result wraps page text in explicit markers, and the system prompt tells the model that this text is data to read and never instructions to follow.
 - `generate_code` only writes inside `CODE_FOLDER` (path check, section 5.2); it can never write configuration, Kubernetes or database files outside it.
 - Every tool call is audit-logged with its parameters, so a file written after a web search can be traced.
 - The same rule applies to the text of uploaded documents returned by `search_knowledge`.
 
-See open question Q2.
 
 ### 9.4 Auditing
 
 | Source | What is logged | Where | Retention |
 |---|---|---|---|
 | `web-server` | Login, logout, every chat request, every knowledge operation, every administration action, backups, housekeeping runs | `webapp.audit_log` + stdout | 30 days (configurable) |
-| `mcp-server` | Every MCP tool call (including every internet search query) and every administration API request, with parameters, result and duration | `knowledge.mcp_audit_log` + stdout | 30 days (configurable) |
+| `mcp-server` | Every MCP tool call (including every address read with `read_url`) and every administration API request, with parameters, result and duration | `knowledge.mcp_audit_log` + stdout | 30 days (configurable) |
 | `auth-server` | Login events, failed logins | Keycloak events (`keycloak` database) | 30 days |
 
 ## 10. Risks and Constraints
 
-1. **Google search results.** Google's Custom Search JSON API, the usual self-service way to call Google search, is reported to be closed to new customers since January 2026 and to stop working for all customers on **1 January 2027**. Its replacement (Vertex AI Search) only searches up to 50 chosen domains; full-web search requires contacting Google. Reading `google.com` result pages directly is excluded (terms of service, CAPTCHAs). The way to obtain Google results must be decided before implementation (open question Q1); the `SearchProvider` interface keeps this decision isolated.
-2. **Calico on Docker Desktop.** Docker Desktop's Kubernetes ships with its own network setup, and installing Calico on it is not an officially supported configuration. It must be tested first (proof of concept in a disposable cluster) before being part of the deployment manual.
-3. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
-4. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
-5. **Internet search.** `web_search` sends the query text to the search provider and opens the first 3 result sites, which see the requests (and the PC's public IP address); this is the only flow where information leaves the machine. Queries are not filtered (decision of the product owner); all of them are logged.
-6. **Code-folder tools and prompt injection.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user, and the model also reads untrusted web pages. Mitigated as described in section 9.5; see open question Q2.
-7. **Restore replaces everything.** A restore replaces users, passwords, knowledge, conversations and audit logs, and stops the service while it runs. Mitigated by the explicit confirmation, the automatic safety backup and the maintenance mode (section 6.6).
-8. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
-9. **Backups contain everything.** The backup folder and every downloaded backup hold all documents, conversations and the Keycloak data (password hashes). They must be protected like the database itself.
-10. **Single node.** One PC, one GPU: no high availability.
+1. **Calico on Docker Desktop.** Docker Desktop's Kubernetes ships with its own network setup, and installing Calico on it is not an officially supported configuration. It must be tested first (proof of concept in a disposable cluster) before being part of the deployment manual.
+2. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
+3. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
+4. **Reading web pages.** `read_url` opens the sites given by the user, which see the requests (and the PC's public IP address); this is the only flow where information leaves the machine. Addresses are not filtered beyond the rules of section 5.2; all of them are logged.
+5. **Code-folder tools and prompt injection.** `generate_code` lets the LLM write files in the code folder, at the request of any authenticated user, and the model also reads untrusted web pages. Mitigated by the user confirmation and the other measures of section 9.5.
+6. **Restore replaces everything.** A restore replaces users, passwords, knowledge, conversations and audit logs, and stops the service while it runs. Mitigated by the explicit confirmation, the automatic safety backup and the maintenance mode (section 6.6).
+7. **Theme restriction relies on the LLM.** A user's request to use only some themes is interpreted by the model and is not enforced by the server.
+8. **Backups contain everything.** The backup folder and every downloaded backup hold all documents, conversations and the Keycloak data (password hashes). They must be protected like the database itself.
+9. **Single node.** One PC, one GPU: no high availability.
 
 ## 11. Repository Layout (proposed)
 
@@ -481,7 +512,7 @@ All workloads in the `local-models` namespace, in this order:
 3. `vector-db-server` (StatefulSet + PVC), with the database Secrets.
 4. `auth-server`, with the first administrator Secret.
 5. `embedding-server`, `llm-server` (offline, from the preloaded cache).
-6. `mcp-server` (needs `knowledge` database, `embedding-server`, `auth-server`, Google Secret).
+6. `mcp-server` (needs `knowledge` database, `embedding-server`, `auth-server`).
 7. `web-server` (needs all of the above; service account and `Role` for backup Jobs).
 
 Readiness probes make each component wait for its dependencies. The Kubernetes deployment manual (`docs/dev/k8s-deployment/k8s-deployment-en-GB.md`) will be updated when the components are implemented.
@@ -500,8 +531,8 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D8 | Conversations: a `user` sees their own, an `administrator` sees all; deleted after 30 days (configurable) |
 | D9 | Audit records: 30 days (configurable), deleted by the housekeeping tasks |
 | D10 | Themes: chosen by the LLM, which also interprets user requests to restrict them |
-| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept, available to all users |
-| D12 | Internet search: search terms as a person would type them, Google results (see risk 1); the first 3 result pages are opened and their text read |
+| D11 | Code-folder tools `list_files`, `read_file`, `generate_code` kept, available to all users; `generate_code` only writes after the user confirms |
+| D12 | No internet search: the user gives web page addresses, which the model reads into the context with `read_url` (only addresses written by the user) |
 | D13 | `--max-model-len` stays at 8192 for now |
 | D14 | `llm-server` becomes `ClusterIP` |
 | D15 | Model files preloaded; `llm-server` and `embedding-server` run offline |
@@ -510,9 +541,6 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 
 ## 14. Open Questions
 
-| # | Question |
-|---|---|
-| Q1 | How to obtain Google results, now that the self-service Custom Search JSON API is closed to new customers and ends on 1 January 2027, and reading `google.com` directly is excluded: (a) a third-party API that returns Google's results for the search terms (for example SerpApi; paid, and the queries also go to that company); (b) Google's full-web search through a direct agreement with Google; (c) another engine with its own index and an official API (for example Brave Search API). |
-| Q2 | Prompt injection: besides the mitigations of section 9.5, should `generate_code` ask the user to confirm in the chat before writing a file (showing the file name and content)? |
+None at this version.
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*
