@@ -106,13 +106,17 @@ This repository stores a closed architecture of a LLM running local without expo
 - No information should be exposed to the internet
 - Memory & indexing of available documents should be stored on a vector database
 - All MCP actions should be logged
-- All interactions with the web-server 
+- All interactions with the web-server should be logged
 
 ## Knowledge Base (Vector Database) Requirements
 
 - Knowledge is stored on a dedicated server: `vector-db-server`, using **PostgreSQL + pgvector**.
 - The communication between the model and the vector database is **always** done through the `mcp-server`. The model never connects to the database directly.
-- The `mcp-server` is the only component that holds the database credentials. Knowledge upload and removal requested by the `web-server` also go through the `mcp-server`.
+- The `vector-db-server` hosts separate databases, each with its own credentials:
+    - `knowledge`: the knowledge base (themes, documents, chunks, embeddings). Only the `mcp-server` holds its credentials.
+    - `webapp`: conversation history and the `web-server` audit log. Only the `web-server` holds its credentials.
+    - `keycloak`: Keycloak's own data. Only the `auth-server` holds its credentials.
+- Knowledge upload and removal requested by the `web-server` also go through the `mcp-server`.
 - The `vector-db-server` is only reachable inside the cluster (`ClusterIP`); it is never exposed outside the cluster or to the internet.
 - Embeddings are generated locally, inside the cluster. No document content, chunk or query is sent to an external service.
 - Database data is kept on a persistent volume, so it survives pod restarts and redeployments.
@@ -121,31 +125,48 @@ This repository stores a closed architecture of a LLM running local without expo
 - Embedding model: **`bge-m3`** (multilingual, 1024 dimensions), served inside the cluster by an `embedding-server`.
 - Supported document formats: PDF, DOCX, TXT, MD and HTML.
 - Scanned PDFs (pages without a text layer) are processed with OCR, running locally.
+- OCR languages: Portuguese and English.
 - The maximum upload size is configurable. Default: **20 MB**.
+- Document processing (text extraction, OCR, chunking, embeddings) is asynchronous. Each document has a status: `processing`, `ready` or `error` (with the error message). Only `ready` documents are used in searches.
+- The LLM decides which themes to search. The user can instruct it to use only a subset of the themes, and that restriction must be respected.
+
+## MCP Server Requirements
+
+- The `mcp-server` implements the real **Model Context Protocol** (MCP), using the official SDK (streamable HTTP transport). Tools are discovered with `tools/list` and invoked with `tools/call`.
+- The `mcp-server` has two separate entry points:
+    - **MCP endpoint** (used for the LLM tool calls): read-only tools available to the model, such as knowledge search, theme listing and internet search.
+    - **Administration API** (used only by the `web-server`): theme management, document upload, status and removal. These operations are never exposed to the LLM as tools.
+- The administration API only accepts requests from the `web-server`, carrying the identity and profile of the user. The `mcp-server` checks again that the user is an `administrator` for every change to the knowledge base.
+- Both entry points log every request (who, what, when, result).
 
 ## Users & Profiles
 
+- Users, profiles and passwords are managed by **Keycloak** (`auth-server`), running inside the cluster. No user passwords are stored by the `web-server` or the `mcp-server`.
+- The `web-server` authenticates users through OpenID Connect against the `auth-server`, and maps the Keycloak realm roles `user` and `administrator` to the profiles below.
 - Users must authenticate to use the `web-server`.
 - Two profiles:
     - `user`: chats with the LLM, using the knowledge base.
-    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal) and users.
+    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal), consulting the stored conversations and managing users (in Keycloak).
 - Only the `administrator` can add, change or remove documents, themes or any other context of the knowledge base. This is enforced on the server side (`web-server` and `mcp-server`), not only hidden on the front end.
 
 ## Conversation History
 
-- Conversations (questions, answers and the sources used) are stored in PostgreSQL.
+- Conversations (questions, answers and the sources used) are stored in PostgreSQL, in the `webapp` database.
+- The `web-server` accesses the `webapp` database directly; conversations do not go through the `mcp-server`.
+- Only `administrator` users can consult the stored conversations.
 - A housekeeping procedure deletes all conversations older than a configurable number of days. Default: **30 days**.
-- The housekeeping procedure runs automatically on a schedule and logs how many conversations it deleted.
+- The housekeeping procedure is a scheduled task inside the `web-server` (schedule configurable), and logs how many conversations it deleted.
 
 ## Web Server Requirements
 
-- Server name: `web-server`. It is the only component the end user interacts with.
-- Technology: front end in **React** (HTML / JavaScript), back end in **Java**.
+- Server name: `web-server`. It is the only application the end user interacts with (the login pages are served by the `auth-server`).
+- Technology: front end in **React** (HTML / JavaScript), back end in **Java** with **Spring Boot**.
+- Every interaction with the `web-server` (logins, chat requests, knowledge operations, administration actions) is logged in an audit log.
 - The user can:
     - Chat with the LLM.
     - Upload knowledge documents to the vector database (`administrator` only).
     - List and remove knowledge documents from the vector database (removal: `administrator` only).
-- The `web-server` never accesses the `vector-db-server` directly: **all** knowledge operations are requested to the `mcp-server`.
+- The `web-server` never accesses the `knowledge` database directly: **all** knowledge operations are requested to the `mcp-server`.
 - The `web-server` orchestrates the chat: it calls the `llm-server`, executes the returned tool calls on the `mcp-server`, and sends their results back to the `llm-server`.
 - Web Server styles must follow these guidelines `docs/dev/usability/brainplay-solutions-visual-style.md`.
 - All styles must be exposed, consistent and reusable on CSS files.
@@ -164,10 +185,13 @@ This repository stores a closed architecture of a LLM running local without expo
 - 1 Web Server (`web-server`) - a Simple Web Server, used by the end user to interact with the LLM and to manage the knowledge base
 - 1 Vector Database Server (`vector-db-server`) - PostgreSQL + pgvector, internal to the cluster
 - 1 Embedding Server (`embedding-server`) - serves the `bge-m3` embedding model, internal to the cluster
+- 1 Authentication Server (`auth-server`) - Keycloak, manages users, profiles and passwords
 - Communication flow:
     - `web-server` → `llm-server` (chat)
-    - `web-server` → `mcp-server` (execution of the tool calls returned by the LLM, knowledge upload / removal)
-    - `mcp-server` → `vector-db-server` (the only path to the knowledge base)
+    - `web-server` → `mcp-server` (MCP: execution of the tool calls returned by the LLM; administration API: knowledge upload / removal)
+    - `web-server` → `auth-server` (user authentication, OpenID Connect)
+    - `web-server` → `vector-db-server` (`webapp` database only: conversations and audit log)
+    - `mcp-server` → `vector-db-server` (`knowledge` database: the only path to the knowledge base)
     - `mcp-server` → `embedding-server` (embeddings of documents and of search queries)
 
 
