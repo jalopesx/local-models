@@ -1,6 +1,9 @@
 # llm-server: vLLM OpenAI-compatible server running Qwen/Qwen3-14B-AWQ on the local GPU.
-# Equivalent of src/bin/run-Qwen3-14B-AWQ.ps1. Exposed outside the cluster through a
-# LoadBalancer (Docker Desktop maps it to http://localhost:8987).
+# Equivalent of src/bin/run-Qwen3-14B-AWQ.ps1. Reachable only inside the cluster (ClusterIP):
+# http://llm-server.local-models.svc.cluster.local:8000/v1
+# From the PC (console chat apps): kubectl -n local-models port-forward svc/llm-server 8987:8000
+# Runs offline: the model files are preloaded on the host by src/bin/preload-models.ps1 and
+# HF_HUB_OFFLINE=1 stops any download attempt.
 # Requires the NVIDIA device plugin so the node advertises nvidia.com/gpu.
 apiVersion: apps/v1
 kind: Deployment
@@ -26,7 +29,7 @@ spec:
     spec:
       containers:
         - name: vllm
-          image: vllm/vllm-openai:latest
+          image: vllm/vllm-openai:v0.34.0
           imagePullPolicy: IfNotPresent
           args:
             - Qwen/Qwen3-14B-AWQ
@@ -46,29 +49,25 @@ spec:
             # Internal address of the tool server (ClusterIP service).
             - name: MCP_SERVER_URL
               value: http://mcp-server.local-models.svc.cluster.local:5000
-            # Optional: only needed for gated models.
-            # kubectl -n local-models create secret generic hf-token --from-literal=token=<token>
-            - name: HF_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: hf-token
-                  key: token
-                  optional: true
+            # Offline: use only the preloaded files, never contact Hugging Face.
+            - name: HF_HUB_OFFLINE
+              value: "1"
           resources:
             limits:
               nvidia.com/gpu: 1
           volumeMounts:
             - name: hf-cache
               mountPath: /root/.cache/huggingface
+              readOnly: true
             - name: dshm
               mountPath: /dev/shm
-          # The first start downloads the model: allow up to 30 minutes.
+          # Loading the preloaded model and compiling take a few minutes: allow up to 10 minutes.
           startupProbe:
             httpGet:
               path: /health
               port: http
             periodSeconds: 10
-            failureThreshold: 180
+            failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health
@@ -83,9 +82,9 @@ spec:
       volumes:
         - name: hf-cache
           hostPath:
-            # Windows %USERPROFILE%\.cache\huggingface (same cache the docker run script uses)
+            # Windows %USERPROFILE%\.cache\huggingface, filled by src/bin/preload-models.ps1
             path: /run/desktop/mnt/host/c/Users/jalop/.cache/huggingface
-            type: DirectoryOrCreate
+            type: Directory
         # Replaces docker's --ipc=host: shared memory for PyTorch.
         - name: dshm
           emptyDir:
@@ -101,10 +100,10 @@ metadata:
     app.kubernetes.io/name: llm-server
     app.kubernetes.io/part-of: local-models
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: llm-server
   ports:
     - name: http
-      port: 8987
+      port: 8000
       targetPort: http

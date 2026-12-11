@@ -1,6 +1,6 @@
 image:
   repository: vllm/vllm-openai
-  tag: latest
+  tag: "v0.34.0"
   pullPolicy: IfNotPresent
 
 model: Qwen/Qwen3-14B-AWQ
@@ -18,9 +18,10 @@ vllmArgs:
   - --reasoning-parser=deepseek_r1
 
 service:
-  # Docker Desktop maps a LoadBalancer to localhost -> http://localhost:8987
-  type: LoadBalancer
-  port: 8987
+  # Internal only: http://llm-server.<namespace>.svc.cluster.local:8000/v1
+  # From the PC: kubectl -n local-models port-forward svc/llm-server 8987:8000
+  type: ClusterIP
+  port: 8000
 
 mcpServer:
   # ClusterIP service of the mcp-server chart
@@ -28,12 +29,10 @@ mcpServer:
 
 huggingface:
   cache:
-    # Windows %USERPROFILE%\.cache\huggingface as seen by Docker Desktop
+    # Windows %USERPROFILE%\.cache\huggingface as seen by Docker Desktop, filled by
+    # src/bin/preload-models.ps1. Mounted read-only; the server runs offline (HF_HUB_OFFLINE=1).
     hostPath: /run/desktop/mnt/host/c/Users/jalop/.cache/huggingface
     mountPath: /root/.cache/huggingface
-  # Optional secret with key "token" (only for gated models):
-  #   kubectl -n local-models create secret generic hf-token --from-literal=token=<token>
-  tokenSecret: hf-token
 
 # Replaces docker's --ipc=host
 shmSize: 4Gi
@@ -41,10 +40,10 @@ shmSize: 4Gi
 gpu:
   count: 1
 
-# First start downloads the model: startup probe allows periodSeconds * failureThreshold
+# Loading the preloaded model: startup probe allows periodSeconds * failureThreshold (10 minutes)
 startupProbe:
   periodSeconds: 10
-  failureThreshold: 180
+  failureThreshold: 60
 
 extraEnv: []
 

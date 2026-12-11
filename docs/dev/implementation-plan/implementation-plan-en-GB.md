@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`), P1 and P2 complete
 
 <div style="page-break-after: always;"></div>
 
@@ -104,6 +104,8 @@ Tests:
 - A smoke script that calls `/v1/embeddings` and `/v1/models` through a port-forward.
 
 Acceptance: both servers start with no internet access; embedding a sentence returns 1024 values.
+
+Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`) and in the cluster with `src/bin/smoke-test-models.ps1`. The embedding-server needs about 12 GiB of RAM.
 
 ### P3 — `auth-server` (Keycloak)
 
