@@ -1,0 +1,6 @@
+apiVersion: v2
+name: web-server
+description: The application of the end user (chat, knowledge administration, conversations, audit, backups), published on localhost:8080
+type: application
+version: 0.1.0
+appVersion: "1.0"
