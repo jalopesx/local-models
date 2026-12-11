@@ -1,0 +1,8 @@
+vector-db-server is running inside the cluster at:
+  {{ include "vector-db-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Databases: knowledge (user mcp), webapp (user webapp), keycloak (user keycloak).
+The data volume is kept by "helm uninstall"; delete the PVC data-{{ include "vector-db-server.name" . }}-0 to erase it.
+
+Check from your PC:
+  kubectl -n {{ .Release.Namespace }} exec statefulset/{{ include "vector-db-server.name" . }} -- psql -U postgres -c "\l"

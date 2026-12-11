@@ -1,0 +1,31 @@
+image:
+  repository: pgvector/pgvector
+  tag: "1.0.0-pg18-trixie"
+  pullPolicy: IfNotPresent
+
+service:
+  # Internal only: vector-db-server.<namespace>.svc.cluster.local:5432
+  type: ClusterIP
+  port: 5432
+
+persistence:
+  # Docker Desktop default storage class ("hostpath") when empty.
+  storageClassName: ""
+  size: 10Gi
+
+# One Secret per database user, key "password", created before installing the chart
+# (src/bin/create-vector-db-secrets.ps1). Read only on the first start (empty volume).
+secrets:
+  postgres: vector-db-postgres
+  mcp: vector-db-mcp
+  webapp: vector-db-webapp
+  keycloak: vector-db-keycloak
+  backup: vector-db-backup
+  restore: vector-db-restore
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 2Gi

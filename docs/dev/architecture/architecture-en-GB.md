@@ -5,9 +5,9 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.5 (draft for review)
+**Version:** 0.6 (draft for review)
 **Date:** 2026-12-11
-**Status:** Proposed — no code has been written for the components marked *new*
+**Status:** Proposed — implemented so far: `vector-db-server` (phase P1)
 
 <div style="page-break-after: always;"></div>
 
@@ -190,7 +190,7 @@ Hugging Face **Text Embeddings Inference** (CPU image) serving `BAAI/bge-m3` (10
 
 ### 5.5 `vector-db-server`
 
-PostgreSQL with the pgvector extension (`pgvector/pgvector` image), deployed as a **StatefulSet** with a persistent volume claim. An init script creates the databases and users:
+PostgreSQL 18 with the pgvector extension (`pgvector/pgvector:1.0.0-pg18-trixie` image), deployed as a **StatefulSet** with a persistent volume claim (10 Gi). On the first start (empty volume) the init script `config/vector-db-server/initdb/10-databases.sh` creates the databases and users:
 
 | Database / user | Access | Used by |
 |---|---|---|
@@ -200,7 +200,9 @@ PostgreSQL with the pgvector extension (`pgvector/pgvector` image), deployed as 
 | all / `backup` | read only (`pg_read_all_data`) | backup Job |
 | all / `restore` | can drop and recreate the three databases (`CREATEDB`, member of the three owner roles) | restore Job |
 
-Each user can only connect to its own database (`pg_hba.conf` and `REVOKE CONNECT … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. The `restore` password is in a separate Secret, mounted only in the restore Job. Passwords come from Kubernetes Secrets. `ClusterIP` only.
+Each user can only connect to its own database (`config/vector-db-server/pg_hba.conf` and `REVOKE ALL … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. The `postgres` superuser has no network access (local socket only). The `restore` password is in a separate Secret, mounted only in the restore Job. Passwords come from one Kubernetes Secret per user (`vector-db-<user>`). `ClusterIP` only.
+
+pgvector is not a *trusted* extension: only a superuser can create it. The init script therefore creates a template database `template_vector` with the extension, and `knowledge` is created from it. A restore (run by the non-superuser `restore` user) drops `knowledge` and recreates it with `TEMPLATE template_vector` before loading the dump (the dump's `CREATE EXTENSION IF NOT EXISTS vector` then does nothing).
 
 ### 5.6 `auth-server`
 
@@ -541,6 +543,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D15 | Model files preloaded; `llm-server` and `embedding-server` run offline |
 | D16 | Network policies are kept in the repository but not enforced on the development PC: Calico cannot run on Docker Desktop (spike S1) |
 | D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
+| D18 | PostgreSQL 18 + pgvector 1.0.0; a `template_vector` template database lets the non-superuser `restore` user recreate `knowledge` with the `vector` extension (phase P1) |
 
 ## 14. Open Questions
 
