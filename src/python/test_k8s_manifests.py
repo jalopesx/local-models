@@ -3,6 +3,7 @@
 Run with: python -m unittest discover -s src/python  (needs PyYAML)
 """
 
+import json
 import os
 import re
 import shutil
@@ -58,17 +59,18 @@ class K8sManifestsTest(unittest.TestCase):
         self.llm = load("llm-server")
         self.vector_db = load("vector-db-server")
         self.embedding = load("embedding-server")
+        self.auth = load("auth-server")
 
     def test_everything_in_one_namespace(self):
         self.assertEqual({("Namespace", NAMESPACE)}, set(load("namespace")))
-        for docs in (self.mcp, self.llm, self.vector_db, self.embedding):
+        for docs in (self.mcp, self.llm, self.vector_db, self.embedding, self.auth):
             for doc in docs.values():
                 self.assertEqual(NAMESPACE, doc["metadata"]["namespace"])
 
     def test_service_kustomizations_never_include_the_namespace(self):
         # "kubectl delete -k <service>" deletes every object of the kustomization; if the
         # Namespace were one of them, the database volume and the Secrets would be deleted too.
-        for service in ("mcp-server", "llm-server", "vector-db-server", "embedding-server"):
+        for service in ("mcp-server", "llm-server", "vector-db-server", "embedding-server", "auth-server"):
             self.assertNotIn("Namespace", {kind for kind, _ in load(service)}, service)
             with open(os.path.join(K8S_DIR, service, "kustomization.yaml"), encoding="utf-8") as f:
                 kustomization = yaml.safe_load(f)
@@ -253,9 +255,72 @@ class VectorDbHelmChartTest(unittest.TestCase):
 
 
 
+class AuthServerTest(unittest.TestCase):
+
+    def setUp(self):
+        self.docs = load("auth-server")
+        self.keycloak = container(self.docs[("Deployment", "auth-server")])
+        self.env = {e["name"]: e for e in self.keycloak["env"]}
+        with open(os.path.join(REPO, "config", "auth-server", "realm-local-models.json"), encoding="utf-8") as f:
+            self.realm_text = f.read()
+        self.realm = json.loads(self.realm_text)
+
+    def test_service_publishes_only_the_http_port_on_localhost(self):
+        service = self.docs[("Service", "auth-server")]
+        self.assertEqual("LoadBalancer", service["spec"]["type"])
+        self.assertEqual([("http", 8180)], [(p["name"], p["port"]) for p in service["spec"]["ports"]])
+        self.assertEqual("http://localhost:8180", self.env["KC_HOSTNAME"]["value"])
+
+    def test_uses_the_keycloak_database_with_its_own_secret(self):
+        self.assertTrue(self.env["KC_DB_URL"]["value"].endswith("vector-db-server.local-models.svc.cluster.local:5432/keycloak"))
+        self.assertEqual("keycloak", self.env["KC_DB_USERNAME"]["value"])
+        self.assertEqual("vector-db-keycloak", self.env["KC_DB_PASSWORD"]["valueFrom"]["secretKeyRef"]["name"])
+
+    def test_every_realm_placeholder_is_set_and_secrets_come_from_secrets(self):
+        placeholders = set(re.findall(r"\$\{([A-Z_]+)\}", self.realm_text))
+        self.assertEqual({"WEB_SERVER_URL", "WEB_SERVER_CLIENT_SECRET", "AUTH_FIRST_ADMIN_USERNAME", "AUTH_FIRST_ADMIN_PASSWORD"}, placeholders)
+        self.assertTrue(placeholders <= set(self.env))
+        for name in ("WEB_SERVER_CLIENT_SECRET", "AUTH_FIRST_ADMIN_USERNAME", "AUTH_FIRST_ADMIN_PASSWORD", "KC_DB_PASSWORD"):
+            self.assertNotIn("value", self.env[name], name)
+            self.assertIn("secretKeyRef", self.env[name]["valueFrom"], name)
+
+    def test_no_bootstrap_master_administrator(self):
+        # The master realm has no administrator: the admin console of the master realm is unusable.
+        self.assertFalse([name for name in self.env if name.startswith("KC_BOOTSTRAP_ADMIN")])
+
+    def test_realm_roles_client_and_first_administrator(self):
+        roles = {role["name"]: role for role in self.realm["roles"]["realm"]}
+        self.assertEqual(["user"], roles["administrator"]["composites"]["realm"])
+        self.assertIn("manage-users", roles["administrator"]["composites"]["client"]["realm-management"])
+        self.assertEqual(["user"], roles[self.realm["defaultRole"]["name"]]["composites"]["realm"])
+        client = next(c for c in self.realm["clients"] if c["clientId"] == "web-server")
+        self.assertFalse(client["publicClient"])
+        self.assertFalse(client["directAccessGrantsEnabled"])
+        self.assertEqual("S256", client["attributes"]["pkce.code.challenge.method"])
+        admin = self.realm["users"][0]
+        self.assertEqual(["administrator"], admin["realmRoles"])
+        self.assertTrue(admin["credentials"][0]["temporary"])
+        self.assertIn("UPDATE_PASSWORD", admin["requiredActions"])
+
+    def test_realm_security_settings(self):
+        self.assertEqual("brainplay", self.realm["loginTheme"])
+        self.assertTrue(self.realm["bruteForceProtected"])
+        self.assertFalse(self.realm["registrationAllowed"])
+        self.assertFalse(self.realm["resetPasswordAllowed"])
+        self.assertEqual(30 * 24 * 3600, self.realm["eventsExpiration"])
+        self.assertIn("length(12)", self.realm["passwordPolicy"])
+
+    def test_login_theme_loads_no_external_resources(self):
+        theme = os.path.join(REPO, "config", "auth-server", "themes", "brainplay", "login")
+        with open(os.path.join(theme, "resources", "css", "brainplay.css"), encoding="utf-8") as f:
+            css = f.read()
+        self.assertNotRegex(css, r"https?://")
+        self.assertNotIn("@import", css)
+
+
 @unittest.skipIf(shutil.which("helm") is None, "helm is not installed")
-class ModelServersHelmChartTest(unittest.TestCase):
-    """The Helm charts of the model servers render the same containers as the raw manifests."""
+class ServiceHelmChartsTest(unittest.TestCase):
+    """The Helm charts of the model servers and the auth-server render the same objects as the raw manifests."""
 
     def render(self, chart):
         rendered = subprocess.run(["helm", "template", chart, os.path.join(HELM_DIR, chart), "-n", NAMESPACE],
@@ -263,18 +328,18 @@ class ModelServersHelmChartTest(unittest.TestCase):
         return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(rendered) if d}
 
     def test_same_containers_and_services_as_raw_manifests(self):
-        for chart in ("llm-server", "embedding-server"):
+        for chart in ("llm-server", "embedding-server", "auth-server"):
             helm = self.render(chart)
             raw = load(chart)
             self.assertEqual(set(raw), set(helm), chart)
             helm_container = container(helm[("Deployment", chart)])
             raw_container = container(raw[("Deployment", chart)])
-            for key in ("image", "args", "env", "volumeMounts", "resources", "ports", "startupProbe"):
-                self.assertEqual(raw_container[key], helm_container[key], "{}: {}".format(chart, key))
+            for key in ("image", "args", "env", "volumeMounts", "resources", "ports", "startupProbe", "readinessProbe", "securityContext"):
+                self.assertEqual(raw_container.get(key), helm_container.get(key), "{}: {}".format(chart, key))
             self.assertEqual(raw[("Service", chart)]["spec"]["type"], helm[("Service", chart)]["spec"]["type"], chart)
             self.assertEqual(raw[("Service", chart)]["spec"]["ports"], helm[("Service", chart)]["spec"]["ports"], chart)
-            raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"]["volumes"]
-            helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"]["volumes"]
+            raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
+            helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"].get("volumes")
             self.assertEqual(raw_volumes, helm_volumes, chart)
 
 

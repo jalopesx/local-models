@@ -108,7 +108,7 @@ jobs:
             -strict -summary -ignore-missing-schemas /manifests
 
   container:
-    name: MCP container build
+    name: Container image builds
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -121,6 +121,15 @@ jobs:
           --build-context mcp-src=src/python/mcp-server
           --file src/infra/docker/mcp-server/Dockerfile
           --tag local-models/mcp-server:${{ github.sha }}
+          src/infra/docker
+
+      - name: Build auth-server image
+        run: >-
+          docker build
+          --build-context auth-config=config/auth-server
+          --build-context logos=docs/logos
+          --file src/infra/docker/auth-server/Dockerfile
+          --tag local-models/auth-server:${{ github.sha }}
           src/infra/docker
 
   ci-gate:
