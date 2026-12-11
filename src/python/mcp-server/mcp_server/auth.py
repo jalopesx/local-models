@@ -1,6 +1,7 @@
 """Authentication: access tokens issued by the auth-server (Keycloak) for the web-server client."""
 
 import json
+import time
 from dataclasses import dataclass
 
 import jwt
@@ -98,4 +99,77 @@ class AuthMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
         scope.setdefault("state", {})["user"] = user
-        await self._app(scope, receive, send)
+        if not scope["path"].startswith("/mcp"):
+            return await self._app(scope, receive, send)
+        await self._audit_mcp_request(scope, receive, send, user)
+
+    async def _audit_mcp_request(self, scope, receive, send, user):
+        """Audits the protocol request around SDK dispatch; tool handlers keep their more detailed audit."""
+        started = time.monotonic()
+        request_body = bytearray()
+        response_body = bytearray()
+        response_status = None
+        transport_error = None
+
+        async def audited_receive():
+            message = await receive()
+            if message["type"] == "http.request":
+                request_body.extend(message.get("body", b""))
+            return message
+
+        async def audited_send(message):
+            nonlocal response_status
+            if message["type"] == "http.response.start":
+                response_status = message["status"]
+            elif message["type"] == "http.response.body" and len(response_body) < 65536:
+                response_body.extend(message.get("body", b"")[:65536 - len(response_body)])
+            await send(message)
+
+        try:
+            await self._app(scope, audited_receive, audited_send)
+        except BaseException as error:
+            transport_error = error
+            raise
+        finally:
+            method, parameters = _mcp_operation(request_body)
+            result = _mcp_outcome(response_status, response_body, transport_error)
+            self._audit.record("mcp", user.name, "request " + method, parameters, result,
+                               int((time.monotonic() - started) * 1000))
+
+
+def _mcp_operation(body):
+    """Returns a bounded description of one JSON-RPC operation, even when the request is malformed."""
+    try:
+        message = json.loads(body)
+        if not isinstance(message, dict):
+            return "<invalid>", {"method": "<invalid>"}
+        method = message.get("method") if isinstance(message.get("method"), str) else "<invalid>"
+        parameters = {"method": method}
+        if "id" in message:
+            parameters["request_id"] = message["id"]
+        params = message.get("params")
+        if method == "tools/call" and isinstance(params, dict) and isinstance(params.get("name"), str):
+            parameters["tool"] = params["name"]
+        return method, parameters
+    except (UnicodeDecodeError, ValueError, TypeError):
+        return "<invalid>", {"method": "<invalid>"}
+
+
+def _mcp_outcome(status, body, transport_error):
+    if transport_error is not None:
+        return "transport error: " + transport_error.__class__.__name__
+    if status is None:
+        return "transport error: no response"
+    if status < 200 or status >= 300:
+        return "http {}".format(status)
+    try:
+        response = json.loads(body)
+    except (UnicodeDecodeError, ValueError, TypeError):
+        return "ok" if status < 300 else "http {}".format(status)
+    if isinstance(response, dict) and isinstance(response.get("error"), dict):
+        error = response["error"]
+        return "error {}: {}".format(error.get("code", "unknown"), error.get("message", "JSON-RPC error"))
+    result = response.get("result") if isinstance(response, dict) else None
+    if isinstance(result, dict) and result.get("isError") is True:
+        return "error: tool call failed"
+    return "ok"
