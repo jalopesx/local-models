@@ -7,7 +7,7 @@
 **Document:** Implementation Plan
 **Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Approved — phase P0 complete (report: `docs/dev/spikes/spikes-p0-en-GB.md`)
+**Status:** Approved — phases P0 (report: `docs/dev/spikes/spikes-p0-en-GB.md`) and P1 complete
 
 <div style="page-break-after: always;"></div>
 
@@ -88,6 +88,8 @@ Tests:
   - the `vector` extension is available.
 
 Acceptance: deployed in the cluster; data survives a pod deletion.
+
+Done (branch `vector-db-server_cc`): PostgreSQL 18 + pgvector 1.0.0; integration test `src/python/itest_vector_db.py`; Secrets created by `src/bin/create-vector-db-secrets.ps1`; a `template_vector` template database lets the `restore` user recreate `knowledge` with the `vector` extension (needed in P5d).
 
 ### P2 — Offline models: `embedding-server` and `llm-server`
 
