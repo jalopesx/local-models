@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: local-models
+resources:
+  - namespace.yaml
+  - vector-db-server.yaml
+# files/ holds copies of config/vector-db-server (kustomize cannot read files outside this folder).
+# test_k8s_manifests.py checks that the copies are identical to the originals.
+configMapGenerator:
+  - name: vector-db-server-initdb
+    files:
+      - files/10-databases.sh
+  - name: vector-db-server-hba
+    files:
+      - files/pg_hba.conf
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/name: vector-db-server
+    app.kubernetes.io/part-of: local-models

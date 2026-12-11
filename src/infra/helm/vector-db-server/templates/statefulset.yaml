@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "vector-db-server.name" . }}
+  labels:
+    {{- include "vector-db-server.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "vector-db-server.name" . }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "vector-db-server.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vector-db-server.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["-c", "hba_file=/etc/postgresql/hba/pg_hba.conf"]
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            {{- include "vector-db-server.secretEnv" (dict "env" "POSTGRES_PASSWORD" "secret" .Values.secrets.postgres) | nindent 12 }}
+            {{- include "vector-db-server.secretEnv" (dict "env" "MCP_DB_PASSWORD" "secret" .Values.secrets.mcp) | nindent 12 }}
+            {{- include "vector-db-server.secretEnv" (dict "env" "WEBAPP_DB_PASSWORD" "secret" .Values.secrets.webapp) | nindent 12 }}
+            {{- include "vector-db-server.secretEnv" (dict "env" "KEYCLOAK_DB_PASSWORD" "secret" .Values.secrets.keycloak) | nindent 12 }}
+            {{- include "vector-db-server.secretEnv" (dict "env" "BACKUP_DB_PASSWORD" "secret" .Values.secrets.backup) | nindent 12 }}
+            {{- include "vector-db-server.secretEnv" (dict "env" "RESTORE_DB_PASSWORD" "secret" .Values.secrets.restore) | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+            - name: hba
+              mountPath: /etc/postgresql/hba
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "mcp", "-d", "knowledge"]
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "mcp", "-d", "knowledge"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "mcp", "-d", "knowledge"]
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: initdb
+          configMap:
+            name: {{ include "vector-db-server.name" . }}-initdb
+        - name: hba
+          configMap:
+            name: {{ include "vector-db-server.name" . }}-hba
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "vector-db-server.selectorLabels" . | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
