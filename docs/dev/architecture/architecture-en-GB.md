@@ -5,9 +5,9 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.6 (draft for review)
+**Version:** 0.7 (draft for review)
 **Date:** 2026-12-11
-**Status:** Proposed — implemented so far: `vector-db-server` (phase P1)
+**Status:** Proposed — implemented so far: `vector-db-server` (phase P1), `embedding-server` and offline `llm-server` (phase P2)
 
 <div style="page-break-after: always;"></div>
 
@@ -177,16 +177,16 @@ The tool result marks the page text as **untrusted external content** (section 9
 
 ### 5.3 `llm-server`
 
-vLLM serving `Qwen/Qwen3-14B-AWQ` with `--enable-auto-tool-choice --tool-call-parser=hermes`. vLLM returns tool calls but does not execute them; the `web-server` executes them (section 6.2). Changes from today:
+vLLM (`vllm/vllm-openai:v0.34.0`) serving `Qwen/Qwen3-14B-AWQ` with `--enable-auto-tool-choice --tool-call-parser=hermes`. vLLM returns tool calls but does not execute them; the `web-server` executes them (section 6.2). Changes from today:
 
 - **Service type `ClusterIP`.** Only reachable inside the cluster. The console chat apps reach it with `kubectl -n local-models port-forward svc/llm-server 8987:8000`.
-- **Offline.** The model files are preloaded on the host cache volume, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
+- **Offline.** The model files are preloaded on the host cache volume by `src/bin/preload-models.ps1`, mounted read-only, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
 
 Context window: `--max-model-len=8192` (unchanged for now). With the system prompt, conversation history and retrieved chunks this is tight, so the `web-server` keeps only the most recent turns that fit a configurable token budget, and `search_knowledge` returns at most `top_k` chunks (default 5).
 
 ### 5.4 `embedding-server`
 
-Hugging Face **Text Embeddings Inference** (CPU image) serving `BAAI/bge-m3` (1024-dimension dense vectors, multilingual, up to 8192 tokens per input). Runs on the CPU so that it never competes with the LLM for the 16 GB of dedicated VRAM; moving it to the GPU is a deployment setting (it would require lowering the LLM `--gpu-memory-utilization` to about 0.70). The model files are preloaded on a host volume and the server runs offline. `ClusterIP` only.
+Hugging Face **Text Embeddings Inference** (CPU image `cpu-1.10.1`, ONNX backend) serving `BAAI/bge-m3` (1024-dimension dense vectors, multilingual, up to 8192 tokens per input). Runs on the CPU so that it never competes with the LLM for the 16 GB of dedicated VRAM; moving it to the GPU is a deployment setting (it would require lowering the LLM `--gpu-memory-utilization` to about 0.70). The model files are preloaded on a host volume (mounted read-only) and the server runs offline (`HF_HUB_OFFLINE=1`). It uses about 12 GiB of RAM (limit 14 GiB). OpenAI-style API `/v1/embeddings` on port 8080, `ClusterIP` only.
 
 ### 5.5 `vector-db-server`
 

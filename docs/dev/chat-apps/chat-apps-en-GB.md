@@ -1,7 +1,9 @@
 # Local Model Chat Apps
 
 Two minimal console applications to chat with the model currently loaded on the local
-OpenAI-compatible server (vLLM, started with `src/bin/run-Qwen3-14B-AWQ.ps1`, port `8987`).
+OpenAI-compatible server (vLLM, port `8987`). The server is either the `llm-server` in Kubernetes,
+reached through `kubectl -n local-models port-forward svc/llm-server 8987:8000` (it is only
+reachable inside the cluster), or a container started with `src/bin/run-Qwen3-14B-AWQ.ps1`.
 The model id is detected automatically from `GET /v1/models` unless `--model` is given.
 
 Both apps stream the answer, keep the conversation history, and share the same commands

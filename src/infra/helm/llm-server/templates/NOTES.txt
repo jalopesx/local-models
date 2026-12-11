@@ -1,9 +1,13 @@
-llm-server (vLLM, model {{ .Values.model }}) is starting. The first start downloads the model.
+llm-server (vLLM, model {{ .Values.model }}) is starting from the preloaded model files (offline).
 
 Follow the startup:
   kubectl -n {{ .Release.Namespace }} logs -f deploy/{{ include "llm-server.name" . }}
 
-OpenAI-compatible API (Docker Desktop LoadBalancer):
-  http://localhost:{{ .Values.service.port }}/v1/models
+OpenAI-compatible API, inside the cluster only:
+  http://{{ include "llm-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/v1
+
+From your PC (console chat apps):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "llm-server.name" . }} 8987:{{ .Values.service.port }}
+  http://localhost:8987/v1/models
 
 Inside the pod the mcp-server is available at MCP_SERVER_URL={{ .Values.mcpServer.url }}

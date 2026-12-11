@@ -1,10 +1,11 @@
 # Kubernetes Deployment (Docker Desktop)
 
-Three services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
+Four services in the `local-models` namespace of the Docker Desktop Kubernetes cluster, on one PC (RTX 5060):
 
 | Service | Image | Kubernetes Service | Address |
 |---|---|---|---|
-| `llm-server` | `vllm/vllm-openai:latest` (Qwen/Qwen3-14B-AWQ) | `LoadBalancer` 8987 → 8000 | `http://localhost:8987/v1` (from the PC) |
+| `llm-server` | `vllm/vllm-openai:v0.34.0` (Qwen/Qwen3-14B-AWQ, GPU) | `ClusterIP` 8000 | `http://llm-server.local-models.svc.cluster.local:8000/v1` (inside the cluster only; from the PC with `kubectl port-forward`) |
+| `embedding-server` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1` (BAAI/bge-m3, CPU) | `ClusterIP` 8080 | `http://embedding-server.local-models.svc.cluster.local:8080` (inside the cluster only) |
 | `mcp-server` | `mcp-server:1.0` (built locally) | `ClusterIP` 5000 | `http://mcp-server.local-models.svc.cluster.local:5000` (inside the cluster only) |
 | `vector-db-server` | `pgvector/pgvector:1.0.0-pg18-trixie` (PostgreSQL 18 + pgvector) | `ClusterIP` 5432 | `vector-db-server.local-models.svc.cluster.local:5432` (inside the cluster only) |
 
@@ -13,13 +14,15 @@ The `llm-server` pod gets the mcp-server address in the `MCP_SERVER_URL` environ
 Volumes (Docker Desktop exposes `C:` at `/run/desktop/mnt/host/c`):
 
 - mcp-server: `C:\work\local-models\src` → `/app/code_folder` (`CODE_FOLDER`)
-- llm-server: `%USERPROFILE%\.cache\huggingface` → `/root/.cache/huggingface` (model cache, survives restarts)
+- llm-server: `%USERPROFILE%\.cache\huggingface` → `/root/.cache/huggingface` (preloaded model files, read-only)
+- embedding-server: `%USERPROFILE%\.cache\huggingface\hub` → `/data` (preloaded model files, read-only)
 - vector-db-server: persistent volume claim `data-vector-db-server-0` (10 Gi, storage class `hostpath`) → `/var/lib/postgresql`
 
 Files:
 
-- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
-- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/llm-server/`
+- Raw manifests: `src/infra/k8s/namespace/`, `src/infra/k8s/vector-db-server/`, `src/infra/k8s/mcp-server/`, `src/infra/k8s/embedding-server/`, `src/infra/k8s/llm-server/` (with a `kustomization.yaml` each)
+- Helm charts: `src/infra/helm/vector-db-server/`, `src/infra/helm/mcp-server/`, `src/infra/helm/embedding-server/`, `src/infra/helm/llm-server/`
+- Model preload: `src/bin/preload-models.ps1`; smoke test: `src/bin/smoke-test-models.ps1`
 - Database initialisation: `config/vector-db-server/` (`initdb/10-databases.sh`, `pg_hba.conf`). The raw manifests and the Helm chart each keep a copy in their `files/` folder; after changing a file in `config/`, copy it to both (the tests fail while they differ).
 - Deploy scripts (all services): `src/infra/k8s/deploy.bat`, `src/infra/helm/deploy.bat`
 - Image build: `src/infra/docker/deploy.bat` (Dockerfile in `src/infra/docker/mcp-server/`, sources passed as the named build context `mcp-src`)
@@ -37,6 +40,8 @@ Files:
    ```
 
    Without it the llm-server pod stays `Pending` (`Insufficient nvidia.com/gpu`).
+
+   **Known issue (#9):** on this PC the plugin finds no GPU (`No devices found`), because Docker Desktop's default runtime is `runc` and Kubernetes starts every pod with it. The planned fix is `"default-runtime": "nvidia"` in Docker Desktop → Settings → Docker Engine (not yet tested). Until then, run the model outside Kubernetes with `src/bin/run-Qwen3-14B-AWQ.ps1`; the `embedding-server` and the other services do not need the GPU.
 4. Build the mcp-server image into Docker Desktop's image store (the cluster uses it with `imagePullPolicy: IfNotPresent`):
 
    ```powershell
@@ -51,7 +56,13 @@ Files:
 
    The script creates the namespace if needed and never changes an existing Secret.
 
-6. Optional, for gated models only: `kubectl -n local-models create secret generic hf-token --from-literal=token=<token>`
+6. Model files and images (the only step that needs the internet; run it once, and again only to change a model or an image):
+
+   ```powershell
+   .\src\bin\preload-models.ps1
+   ```
+
+   It pulls the vLLM and Text Embeddings Inference images and downloads `Qwen/Qwen3-14B-AWQ` (about 10 GB) and `BAAI/bge-m3` (ONNX files, about 2.2 GB) into `%USERPROFILE%\.cache\huggingface`. Files already there are not downloaded again. Afterwards the `llm-server` and the `embedding-server` run offline (`HF_HUB_OFFLINE=1`, cache mounted read-only): if a file is missing they fail to start instead of downloading it.
 
 Stop the `docker run` from `src/bin/run-Qwen3-14B-AWQ.ps1` first: it holds the GPU and port 8987.
 
@@ -61,12 +72,13 @@ Stop the `docker run` from `src/bin/run-Qwen3-14B-AWQ.ps1` first: it holds the G
 kubectl apply -k src/infra/k8s/namespace
 kubectl apply -k src/infra/k8s/vector-db-server
 kubectl apply -k src/infra/k8s/mcp-server
+kubectl apply -k src/infra/k8s/embedding-server
 kubectl apply -k src/infra/k8s/llm-server
 ```
 
 The namespace has its own folder (`src/infra/k8s/namespace/`), so removing a service never removes the namespace.
 
-Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/mcp-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
+Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete -k src/infra/k8s/embedding-server`, `kubectl delete -k src/infra/k8s/mcp-server` or `kubectl delete -k src/infra/k8s/vector-db-server`. This keeps the database volume and the Secrets (see [vector-db-server](#vector-db-server)).
 
 > **Warning:** `kubectl delete -k src/infra/k8s/namespace` (or `kubectl delete namespace local-models`) deletes **everything** in the namespace: all services, the Secrets with the database passwords and the database volume with all its data. It cannot be undone. Use it only to erase the whole installation.
 
@@ -75,10 +87,11 @@ Remove a service: `kubectl delete -k src/infra/k8s/llm-server`, `kubectl delete 
 ```powershell
 helm upgrade --install vector-db-server src/infra/helm/vector-db-server -n local-models --create-namespace
 helm upgrade --install mcp-server src/infra/helm/mcp-server -n local-models
+helm upgrade --install embedding-server src/infra/helm/embedding-server -n local-models
 helm upgrade --install llm-server src/infra/helm/llm-server -n local-models
 ```
 
-Remove: `helm uninstall llm-server -n local-models`, `helm uninstall mcp-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
+Remove: `helm uninstall llm-server -n local-models`, `helm uninstall embedding-server -n local-models`, `helm uninstall mcp-server -n local-models` and `helm uninstall vector-db-server -n local-models`.
 Use one method or the other, not both: they create the same objects.
 
 ## Check
@@ -86,7 +99,7 @@ Use one method or the other, not both: they create the same objects.
 ```powershell
 kubectl -n local-models get pods,svc
 kubectl -n local-models logs -f deploy/llm-server
-curl http://localhost:8987/v1/models
+.\src\bin\smoke-test-models.ps1
 kubectl -n local-models exec deploy/llm-server -- curl -s http://mcp-server:5000/health
 kubectl -n local-models exec statefulset/vector-db-server -- psql -U postgres -c "\l"
 ```
@@ -111,7 +124,18 @@ The last command lists the databases `knowledge`, `webapp`, `keycloak` and `temp
 
 - **Tests:** `python -m unittest discover -s src/python -p "itest_*.py"` starts a disposable container with `config/vector-db-server` and checks every user's access rules (needs Docker).
 
-The first llm-server start downloads the model; the startup probe allows 30 minutes.
+## llm-server and embedding-server
+
+- **Offline:** both run only from the preloaded files (see Prerequisites, step 6). The images use `imagePullPolicy: IfNotPresent` and fixed versions, so they are not downloaded again either.
+- **Startup:** the llm-server takes about 3 to 5 minutes to load the model and prepare the GPU (startup probe: up to 10 minutes); the embedding-server takes a few seconds.
+- **Console chat apps** (`src/python/chat_app.py`, `local-models-chat.jar`): the llm-server is `ClusterIP`, so open a port-forward first and keep it running while you chat. The apps keep their default address `localhost:8987`:
+
+  ```powershell
+  kubectl -n local-models port-forward svc/llm-server 8987:8000
+  ```
+
+- **Smoke test:** `.\src\bin\smoke-test-models.ps1` opens its own port-forwards, checks that `/v1/embeddings` returns 1024 values and that `/v1/models` lists `Qwen/Qwen3-14B-AWQ`, and closes them.
+- **Memory:** the embedding-server (bge-m3 on the ONNX CPU backend) uses about 12 GiB of RAM (limit 14 GiB). Docker Desktop must have at least 24 GB (`.wslconfig`, `memory=24GB`).
 
 ## Notes
 
@@ -121,5 +145,5 @@ The first llm-server start downloads the model; the startup probe allows 30 minu
 - `mcp_server.py` now reads `CODE_FOLDER`, `MCP_HOST` (default `0.0.0.0`), `MCP_PORT` (5000) and `MCP_DEBUG` (false)
   from the environment; it previously listened only on `127.0.0.1`, which other pods cannot reach.
 - `Werkzeug` is pinned to 2.0.3 because Flask 2.0.1 fails to import with Werkzeug 3.x.
-- The Hugging Face cache path in `llm-server.yaml` / `values.yaml` contains the Windows user name: change it on another PC.
+- The Hugging Face cache path in the llm-server and embedding-server manifests and `values.yaml` contains the Windows user name: change it on another PC.
 - Tests: `python -m unittest discover -s src/python` (`test_mcp_server.py`, `test_k8s_manifests.py`; needs Flask and PyYAML, and `helm` for the chart tests). Integration tests: `python -m unittest discover -s src/python -p "itest_*.py"` (needs Docker).

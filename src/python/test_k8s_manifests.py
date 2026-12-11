@@ -57,17 +57,18 @@ class K8sManifestsTest(unittest.TestCase):
         self.mcp = load("mcp-server")
         self.llm = load("llm-server")
         self.vector_db = load("vector-db-server")
+        self.embedding = load("embedding-server")
 
     def test_everything_in_one_namespace(self):
         self.assertEqual({("Namespace", NAMESPACE)}, set(load("namespace")))
-        for docs in (self.mcp, self.llm, self.vector_db):
+        for docs in (self.mcp, self.llm, self.vector_db, self.embedding):
             for doc in docs.values():
                 self.assertEqual(NAMESPACE, doc["metadata"]["namespace"])
 
     def test_service_kustomizations_never_include_the_namespace(self):
         # "kubectl delete -k <service>" deletes every object of the kustomization; if the
         # Namespace were one of them, the database volume and the Secrets would be deleted too.
-        for service in ("mcp-server", "llm-server", "vector-db-server"):
+        for service in ("mcp-server", "llm-server", "vector-db-server", "embedding-server"):
             self.assertNotIn("Namespace", {kind for kind, _ in load(service)}, service)
             with open(os.path.join(K8S_DIR, service, "kustomization.yaml"), encoding="utf-8") as f:
                 kustomization = yaml.safe_load(f)
@@ -88,15 +89,55 @@ class K8sManifestsTest(unittest.TestCase):
         self.assertEqual(container(deployment)["volumeMounts"][0]["mountPath"], env["CODE_FOLDER"])
         self.assertEqual("0.0.0.0", env["MCP_HOST"])
 
-    def test_llm_server_is_external_and_uses_gpu(self):
+    def test_llm_server_is_internal_and_uses_gpu(self):
         service = self.llm[("Service", "llm-server")]
-        self.assertEqual("LoadBalancer", service["spec"]["type"])
-        self.assertEqual(8987, service["spec"]["ports"][0]["port"])
+        self.assertEqual("ClusterIP", service["spec"]["type"])
+        self.assertEqual(8000, service["spec"]["ports"][0]["port"])
 
         vllm = container(self.llm[("Deployment", "llm-server")])
         self.assertEqual(1, vllm["resources"]["limits"]["nvidia.com/gpu"])
         self.assertEqual("Qwen/Qwen3-14B-AWQ", vllm["args"][0])
         self.assertIn("--port=8000", vllm["args"])
+
+    def test_model_servers_run_offline_from_the_preloaded_cache(self):
+        for docs, name in ((self.llm, "llm-server"), (self.embedding, "embedding-server")):
+            deployment = docs[("Deployment", name)]
+            server = container(deployment)
+            env = {e["name"]: e for e in server["env"]}
+            self.assertEqual("1", env["HF_HUB_OFFLINE"]["value"], name)
+            self.assertNotIn("HF_TOKEN", env, name)
+            image = server["image"]
+            self.assertNotIn("latest", image, name)
+            self.assertEqual("IfNotPresent", server["imagePullPolicy"], name)
+            # The cache must already exist (preloaded) and is never written.
+            volume = deployment["spec"]["template"]["spec"]["volumes"][0]
+            self.assertEqual("Directory", volume["hostPath"]["type"], name)
+            self.assertTrue(volume["hostPath"]["path"].startswith("/run/desktop/mnt/host/c/Users/"), name)
+            mount = next(m for m in server["volumeMounts"] if m["name"] == volume["name"])
+            self.assertTrue(mount["readOnly"], name)
+
+    def test_embedding_server_is_internal_and_serves_bge_m3(self):
+        service = self.embedding[("Service", "embedding-server")]
+        self.assertEqual("ClusterIP", service["spec"]["type"])
+        self.assertEqual(8080, service["spec"]["ports"][0]["port"])
+
+        tei = container(self.embedding[("Deployment", "embedding-server")])
+        self.assertTrue(tei["image"].startswith("ghcr.io/huggingface/text-embeddings-inference:cpu-"))
+        self.assertIn("--model-id=BAAI/bge-m3", tei["args"])
+        self.assertIn("--port=8080", tei["args"])
+        self.assertNotIn("nvidia.com/gpu", tei["resources"].get("limits", {}))
+        self.assertIn("memory", tei["resources"]["limits"])
+        env = {e["name"]: e.get("value") for e in tei["env"]}
+        mount = tei["volumeMounts"][0]["mountPath"]
+        self.assertEqual(mount, env["HUGGINGFACE_HUB_CACHE"])
+
+    def test_preload_script_uses_the_deployed_images_and_models(self):
+        with open(os.path.join(REPO, "src", "bin", "preload-models.ps1"), encoding="utf-8") as f:
+            script = f.read()
+        vllm = container(self.llm[("Deployment", "llm-server")])
+        tei = container(self.embedding[("Deployment", "embedding-server")])
+        for expected in (vllm["image"], tei["image"], vllm["args"][0], "BAAI/bge-m3"):
+            self.assertIn('"{}"'.format(expected), script)
 
     def test_llm_server_points_to_mcp_service(self):
         vllm = container(self.llm[("Deployment", "llm-server")])
@@ -209,6 +250,32 @@ class VectorDbHelmChartTest(unittest.TestCase):
             content = self.helm[("ConfigMap", map_name)]["data"][name]
             original = read_bytes(os.path.join(VECTOR_DB_CONFIG, VECTOR_DB_FILES[name])).decode("utf-8")
             self.assertEqual(original.rstrip("\n"), content)
+
+
+
+@unittest.skipIf(shutil.which("helm") is None, "helm is not installed")
+class ModelServersHelmChartTest(unittest.TestCase):
+    """The Helm charts of the model servers render the same containers as the raw manifests."""
+
+    def render(self, chart):
+        rendered = subprocess.run(["helm", "template", chart, os.path.join(HELM_DIR, chart), "-n", NAMESPACE],
+                                  check=True, capture_output=True, text=True).stdout
+        return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(rendered) if d}
+
+    def test_same_containers_and_services_as_raw_manifests(self):
+        for chart in ("llm-server", "embedding-server"):
+            helm = self.render(chart)
+            raw = load(chart)
+            self.assertEqual(set(raw), set(helm), chart)
+            helm_container = container(helm[("Deployment", chart)])
+            raw_container = container(raw[("Deployment", chart)])
+            for key in ("image", "args", "env", "volumeMounts", "resources", "ports", "startupProbe"):
+                self.assertEqual(raw_container[key], helm_container[key], "{}: {}".format(chart, key))
+            self.assertEqual(raw[("Service", chart)]["spec"]["type"], helm[("Service", chart)]["spec"]["type"], chart)
+            self.assertEqual(raw[("Service", chart)]["spec"]["ports"], helm[("Service", chart)]["spec"]["ports"], chart)
+            raw_volumes = raw[("Deployment", chart)]["spec"]["template"]["spec"]["volumes"]
+            helm_volumes = helm[("Deployment", chart)]["spec"]["template"]["spec"]["volumes"]
+            self.assertEqual(raw_volumes, helm_volumes, chart)
 
 
 if __name__ == "__main__":

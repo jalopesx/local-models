@@ -1,0 +1,30 @@
+image:
+  repository: ghcr.io/huggingface/text-embeddings-inference
+  tag: "cpu-1.10.1"
+  pullPolicy: IfNotPresent
+
+model: BAAI/bge-m3
+
+containerPort: 8080
+
+service:
+  # Internal only: http://embedding-server.<namespace>.svc.cluster.local:8080
+  type: ClusterIP
+  port: 8080
+
+huggingface:
+  # Windows %USERPROFILE%\.cache\huggingface\hub as seen by Docker Desktop,
+  # filled by src/bin/preload-models.ps1. Mounted read-only; the server never downloads.
+  hubHostPath: /run/desktop/mnt/host/c/Users/jalop/.cache/huggingface/hub
+
+startupProbe:
+  periodSeconds: 5
+  failureThreshold: 60
+
+# bge-m3 on the ONNX CPU backend uses about 12 GiB of memory.
+resources:
+  requests:
+    cpu: "1"
+    memory: 4Gi
+  limits:
+    memory: 14Gi

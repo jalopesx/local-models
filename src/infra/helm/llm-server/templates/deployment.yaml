@@ -34,14 +34,8 @@ spec:
           env:
             - name: MCP_SERVER_URL
               value: {{ .Values.mcpServer.url | quote }}
-            {{- with .Values.huggingface.tokenSecret }}
-            - name: HF_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ . }}
-                  key: token
-                  optional: true
-            {{- end }}
+            - name: HF_HUB_OFFLINE
+              value: "1"
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -56,6 +50,7 @@ spec:
           volumeMounts:
             - name: hf-cache
               mountPath: {{ .Values.huggingface.cache.mountPath }}
+              readOnly: true
             - name: dshm
               mountPath: /dev/shm
           startupProbe:
@@ -79,7 +74,7 @@ spec:
         - name: hf-cache
           hostPath:
             path: {{ .Values.huggingface.cache.hostPath }}
-            type: DirectoryOrCreate
+            type: Directory
         - name: dshm
           emptyDir:
             medium: Memory
