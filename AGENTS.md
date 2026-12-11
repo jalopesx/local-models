@@ -145,15 +145,15 @@ This repository stores a closed architecture of a LLM running local without expo
 - The `web-server` authenticates users through OpenID Connect against the `auth-server`, and maps the Keycloak realm roles `user` and `administrator` to the profiles below.
 - Users must authenticate to use the `web-server`.
 - Two profiles:
-    - `user`: chats with the LLM, using the knowledge base.
-    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal), consulting the stored conversations and managing users (in Keycloak).
+    - `user`: chats with the LLM, using the knowledge base, and consults only their own conversations.
+    - `administrator`: everything a `user` can do, plus managing the knowledge base (themes, document upload and removal), consulting the stored conversations of all users and managing users (in Keycloak).
 - Only the `administrator` can add, change or remove documents, themes or any other context of the knowledge base. This is enforced on the server side (`web-server` and `mcp-server`), not only hidden on the front end.
 
 ## Conversation History
 
 - Conversations (questions, answers and the sources used) are stored in PostgreSQL, in the `webapp` database.
 - The `web-server` accesses the `webapp` database directly; conversations do not go through the `mcp-server`.
-- Only `administrator` users can consult the stored conversations.
+- A `user` can only consult their own conversations. An `administrator` can consult the conversations of all users.
 - A housekeeping procedure deletes all conversations older than a configurable number of days. Default: **30 days**.
 - The housekeeping procedure is a scheduled task inside the `web-server` (schedule configurable), and logs how many conversations it deleted.
 
