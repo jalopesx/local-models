@@ -1,0 +1,274 @@
+/* Selected design — A (classic workspace) + C (context panel).
+   Builds on prototypes.css, proposal-a.css and proposal-c.css. */
+
+/* Compact rail (icons only): used when the context panel is open or below 1440 px. */
+.ac-app {
+    display: grid;
+    grid-template-columns: 64px 260px 1fr 380px;
+    min-height: 760px;
+}
+
+.ac-app.ac-panel-closed {
+    grid-template-columns: 220px 280px 1fr;
+}
+
+.ac-app.ac-admin {
+    grid-template-columns: 220px 1fr;
+}
+
+.ac-rail-compact {
+    background: var(--bps-white);
+    border-right: 1px solid var(--bps-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--space-4) 0;
+    gap: var(--space-2);
+}
+
+.ac-rail-compact .logo-symbol {
+    height: 30px;
+    margin-bottom: var(--space-5);
+}
+
+.ac-rail-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-small);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--bps-muted);
+    font-size: 16px;
+}
+
+.ac-rail-icon-active {
+    background: var(--bps-red-tint);
+    color: var(--bps-red);
+    box-shadow: inset 3px 0 0 var(--bps-red);
+}
+
+.ac-rail-compact .avatar {
+    margin-top: auto;
+}
+
+.ac-header-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.ac-toggle-on {
+    background: var(--bps-graphite);
+    color: var(--bps-white);
+}
+
+.ac-panel {
+    background: var(--bps-ivory);
+    border-left: 1px solid var(--bps-border);
+    padding: var(--space-5) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.ac-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.ac-panel-head h2 {
+    font-size: 16px;
+}
+
+.ac-passage-selected {
+    border: 2px solid var(--bps-gold);
+}
+
+.ac-sources-btn {
+    margin-top: var(--space-3);
+}
+
+/* Empty state */
+.ac-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: var(--space-4);
+    padding: var(--space-7);
+    max-width: 720px;
+}
+
+.ac-empty h2 {
+    font-size: 34px;
+}
+
+.ac-suggestions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+    width: 100%;
+}
+
+.ac-suggestion {
+    border: 1px solid var(--bps-border);
+    border-radius: var(--radius);
+    padding: var(--space-3) var(--space-4);
+    font-size: 14px;
+    background: var(--bps-white);
+}
+
+.ac-suggestion strong {
+    display: block;
+    margin-bottom: 2px;
+}
+
+.ac-empty-small {
+    text-align: center;
+    padding: var(--space-6);
+    color: var(--bps-muted);
+    font-size: 14px;
+}
+
+/* Errors */
+.ac-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-6);
+    background: var(--bps-red-tint);
+    border-bottom: 1px solid var(--bps-red);
+    font-size: 14px;
+}
+
+.ac-inline-error {
+    border-left: 4px solid var(--bps-red);
+    background: var(--bps-white);
+    border-radius: 0 var(--radius-small) var(--radius-small) 0;
+    padding: var(--space-2) var(--space-3);
+    font-size: 13px;
+    margin-bottom: var(--space-2);
+}
+
+.ac-inline-error strong {
+    color: var(--bps-red-dark);
+}
+
+.ac-error-detail {
+    border: 1px solid var(--bps-red);
+    border-radius: var(--radius);
+    background: var(--bps-white);
+    padding: var(--space-4);
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* Small screens */
+.ac-phones {
+    display: flex;
+    gap: var(--space-6);
+    padding: var(--space-6);
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.ac-phone {
+    width: 390px;
+    height: 760px;
+    background: var(--bps-white);
+    border: 1px solid var(--bps-stone);
+    border-radius: 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+.ac-phone-label {
+    text-align: center;
+    font-size: 13px;
+    color: var(--bps-muted);
+    margin-top: var(--space-2);
+}
+
+.ac-phone-top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--bps-border);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.ac-phone-top .logo-symbol {
+    height: 26px;
+}
+
+.ac-phone-body {
+    flex: 1;
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    font-size: 15px;
+    overflow: hidden;
+}
+
+.ac-phone-composer {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border-top: 1px solid var(--bps-border);
+}
+
+.ac-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 62%;
+    background: var(--bps-ivory);
+    border-top: 1px solid var(--bps-stone);
+    border-radius: 16px 16px 0 0;
+    padding: var(--space-3) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.ac-sheet-handle {
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bps-stone);
+    align-self: center;
+}
+
+.ac-phone-drawer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 300px;
+    background: var(--bps-white);
+    border-right: 1px solid var(--bps-stone);
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.ac-phone-shade {
+    position: absolute;
+    inset: 0;
+    background: rgba(43, 43, 43, 0.4);
+}
+
+.ac-breakpoints {
+    margin-top: var(--space-3);
+}

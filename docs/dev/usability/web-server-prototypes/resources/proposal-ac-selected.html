@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <title>Selected design — Workspace with context panel (A + C)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="prototypes.css">
+    <link rel="stylesheet" href="proposal-a.css">
+    <link rel="stylesheet" href="proposal-c.css">
+    <link rel="stylesheet" href="proposal-ac.css">
+</head>
+<body>
+<main class="proto-page">
+
+    <header class="proto-intro">
+        <div class="proto-kicker">WEB-SERVER PROTOTYPE · SELECTED DESIGN (A + C)</div>
+        <h1>Workspace with context panel</h1>
+        <p>The layout of proposal A (navigation rail, list column, chat) with the context panel of proposal C as an optional side panel, the control-room overview of C for administrators, and the restore and maintenance screens of proposal B.</p>
+        <p><strong>Rules of the combination</strong></p>
+        <ul>
+            <li>The context panel is closed by default. It opens with the <em>Context</em> button in the chat header, from <em>Sources</em> under an answer, or by selecting a citation, which highlights the matching passage. The choice is remembered per user.</li>
+            <li>When the panel is open, the navigation rail collapses to icons, so the chat keeps a readable width.</li>
+            <li>The <code>write_file</code> confirmation is always a card in the message flow (proposal A), where the request was made, whether the panel is open or not. The chat header also shows "Waiting for your confirmation".</li>
+            <li>Administrators get an extra rail section: Overview (control room), Conversations, Backups and Users (Keycloak, new tab).</li>
+        </ul>
+    </header>
+
+    <!-- AC1: chat with panel open -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">AC1</span>
+            <h2>Chat with the context panel open</h2>
+            <p>Profile: user · wide screen (≥ 1440 px)</p>
+        </div>
+        <div class="proto-frame">
+            <div class="ac-app">
+                <nav class="ac-rail-compact" aria-label="Main navigation">
+                    <img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">
+                    <span class="ac-rail-icon ac-rail-icon-active" title="Chat">◆</span>
+                    <span class="ac-rail-icon" title="Knowledge base">▤</span>
+                    <span class="avatar" title="João Costa (user)">JC</span>
+                </nav>
+                <aside class="a-list" aria-label="Conversations">
+                    <h3>Conversations</h3>
+                    <span class="btn btn-primary">+ New conversation</span>
+                    <div class="a-list-group">Today</div>
+                    <div class="a-list-item a-list-item-active">Remote work allowance<br><span class="muted">10:42 · 6 messages</span></div>
+                    <div class="a-list-item">Calibration procedure QP-07<br><span class="muted">09:15 · 4 messages</span></div>
+                    <div class="a-list-group">Previous 7 days</div>
+                    <div class="a-list-item">Summary of supplier audit<br><span class="muted">Tue · 12 messages</span></div>
+                    <p class="small muted" style="margin-top:auto">Conversations are deleted after 30 days.</p>
+                </aside>
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>Remote work allowance</h2>
+                        <div class="ac-header-actions">
+                            <span class="btn btn-secondary ac-toggle-on">◧ Context</span>
+                        </div>
+                    </div>
+                    <div class="a-messages">
+                        <div class="a-msg a-msg-user">
+                            <span class="avatar">JC</span>
+                            <div class="a-bubble">Using only the Human Resources theme, how much is the monthly remote work allowance? Also compare it with https://www.example.gov/telework-guidance</div>
+                        </div>
+                        <div class="a-msg">
+                            <img class="a-assistant-mark" src="logo-brainplaysolutions-image.png" alt="">
+                            <div>
+                                <div class="a-tool-line">✓ Searched knowledge base · <span class="mono">Human Resources</span> · 4 passages</div>
+                                <div class="a-tool-line">✓ Read web page <span class="mono">www.example.gov/telework-guidance</span></div>
+                                <div class="a-bubble" style="background:var(--bps-ivory)">
+                                    <p>The monthly remote work allowance is <strong>€35</strong>, paid with the salary for employees working remotely at least 8 days per month <span class="citation focus-demo">1</span>.</p>
+                                    <p>The public guidance recommends covering energy and internet costs, without a fixed amount <span class="citation">3</span>. The internal policy also includes a one-off equipment budget of €150 <span class="citation">2</span>.</p>
+                                </div>
+                                <span class="btn btn-ghost ac-sources-btn">Sources (3) →</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="a-composer">
+                        <div class="a-composer-box">
+                            <span class="input-placeholder">Ask a question, or paste web page addresses to read…</span>
+                            <span class="btn btn-primary">Send</span>
+                        </div>
+                    </div>
+                </section>
+                <aside class="ac-panel" aria-label="Context used by the assistant">
+                    <div class="ac-panel-head"><h2>Context of this answer</h2><span class="btn btn-ghost" aria-label="Close panel">✕</span></div>
+                    <div class="c-panel" style="padding:0">
+                        <div>
+                            <h3>THEMES SEARCHED</h3>
+                            <div class="c-chips">
+                                <span class="chip chip-active">Human Resources</span>
+                                <span class="chip" style="text-decoration:line-through;color:var(--bps-muted)">Quality Procedures</span>
+                                <span class="chip" style="text-decoration:line-through;color:var(--bps-muted)">Product Manuals</span>
+                            </div>
+                            <p class="small muted" style="margin-top:6px">Restricted by your request.</p>
+                        </div>
+                        <div>
+                            <h3>PASSAGES USED</h3>
+                            <div class="c-passage ac-passage-selected">
+                                <div class="c-passage-head"><span><span class="citation">1</span> HR Policy 2026.pdf · p. 12</span><span class="c-score">0.86</span></div>
+                                "…a monthly allowance of €35 is paid to employees who work remotely for at least 8 days in the month…"
+                            </div>
+                            <div class="c-passage">
+                                <div class="c-passage-head"><span><span class="citation">2</span> Remote Work Rules.docx · §4</span><span class="c-score">0.79</span></div>
+                                "…a one-off budget of €150 for home office equipment, on presentation of receipts…"
+                            </div>
+                        </div>
+                        <div>
+                            <h3>WEB PAGES READ</h3>
+                            <div class="c-passage">
+                                <div class="c-passage-head"><span><span class="citation">3</span> Telework guidance</span><span class="c-score">1 500 tokens</span></div>
+                                <span class="mono">www.example.gov/telework-guidance ↗</span>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+        <p class="proto-note">Citation 1 is selected (gold and graphite focus ring) and its passage is highlighted in the panel. The rail is in its compact form because the panel is open.</p>
+    </section>
+
+    <!-- AC2: empty states -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">AC2</span>
+            <h2>Empty states: first conversation, no history</h2>
+            <p>Profile: user · panel closed, full rail</p>
+        </div>
+        <div class="proto-frame">
+            <div class="ac-app ac-panel-closed">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">MR</span>
+                        <div>Marta Reis<br><span class="badge badge-role">user</span></div>
+                    </div>
+                </nav>
+                <aside class="a-list" aria-label="Conversations">
+                    <h3>Conversations</h3>
+                    <span class="btn btn-primary">+ New conversation</span>
+                    <div class="ac-empty-small">No conversations yet.<br>Your conversations are kept for 30 days.</div>
+                </aside>
+                <section class="a-main">
+                    <div class="a-main-header">
+                        <h2>New conversation</h2>
+                        <span class="btn btn-secondary">◧ Context</span>
+                    </div>
+                    <div class="ac-empty">
+                        <hr class="signal-line" style="width:160px;margin:0">
+                        <h2>How can I help, Marta?</h2>
+                        <p class="muted">I answer using the company knowledge base (4 themes) and any web page whose address you write in your message. I can also write files in the code folder, always after you confirm.</p>
+                        <div class="ac-suggestions">
+                            <div class="ac-suggestion"><strong>Ask the knowledge base</strong><span class="muted">"What is the procedure for equipment calibration?"</span></div>
+                            <div class="ac-suggestion"><strong>Limit to some themes</strong><span class="muted">"Using only Human Resources, how many holiday days…"</span></div>
+                            <div class="ac-suggestion"><strong>Read a web page</strong><span class="muted">"Summarise https://www.example.org/report"</span></div>
+                            <div class="ac-suggestion"><strong>Write a file</strong><span class="muted">"Create tools/convert.py that converts CSV to JSON"</span></div>
+                        </div>
+                    </div>
+                    <div class="a-composer">
+                        <div class="a-composer-box">
+                            <span class="input-placeholder">Ask a question, or paste web page addresses to read…</span>
+                            <span class="btn btn-primary">Send</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p class="proto-note">Knowledge base with no documents (any profile): "No documents in this theme yet." An administrator also sees the upload area; a user sees "Ask an administrator to add documents".</p>
+    </section>
+
+    <!-- AC3: errors -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">AC3</span>
+            <h2>Errors: model unavailable, web page not read, address not allowed</h2>
+            <p>Profile: user</p>
+        </div>
+        <div class="proto-frame">
+            <div class="ac-app ac-panel-closed">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">JC</span>
+                        <div>João Costa<br><span class="badge badge-role">user</span></div>
+                    </div>
+                </nav>
+                <aside class="a-list" aria-label="Conversations">
+                    <h3>Conversations</h3>
+                    <span class="btn btn-primary">+ New conversation</span>
+                    <div class="a-list-group">Today</div>
+                    <div class="a-list-item a-list-item-active">Supplier comparison<br><span class="muted">12:10 · 3 messages</span></div>
+                </aside>
+                <section class="a-main">
+                    <div class="ac-banner" role="alert">
+                        <span><strong>The assistant is not available right now.</strong> The language model is restarting. Your message was kept and you can send it again in a moment.</span>
+                        <span class="btn btn-secondary">Try again</span>
+                    </div>
+                    <div class="a-main-header">
+                        <h2>Supplier comparison</h2>
+                        <span class="btn btn-secondary">◧ Context</span>
+                    </div>
+                    <div class="a-messages">
+                        <div class="a-msg a-msg-user">
+                            <span class="avatar">JC</span>
+                            <div class="a-bubble">Compare the delivery terms at https://supplier-one.example/terms and https://supplier-two.example/terms</div>
+                        </div>
+                        <div class="a-msg">
+                            <img class="a-assistant-mark" src="logo-brainplaysolutions-image.png" alt="">
+                            <div>
+                                <div class="a-tool-line">✓ Read web page <span class="mono">supplier-one.example/terms</span></div>
+                                <div class="ac-inline-error"><strong>✕ Could not read</strong> <span class="mono">supplier-two.example/terms</span> · the site did not answer within 15 seconds.</div>
+                                <div class="ac-inline-error"><strong>✕ Not allowed</strong> <span class="mono">tracker.example/collect</span> · the assistant asked to open an address you did not write. It was blocked.</div>
+                                <div class="a-bubble" style="background:var(--bps-ivory)">
+                                    <p>I could only read the terms of Supplier One: delivery in 10 working days, with free shipping above €500. I could not open the Supplier Two page; you can try again later or paste its text here.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="a-msg a-msg-user">
+                            <span class="avatar">JC</span>
+                            <div class="a-bubble">And what does our procurement policy say about delivery times?</div>
+                        </div>
+                    </div>
+                    <div class="a-composer">
+                        <div class="a-composer-box">
+                            <span class="input-placeholder">Ask a question, or paste web page addresses to read…</span>
+                            <span class="btn btn-secondary">Send</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+        <p class="proto-note">Other errors in the same style: upload refused (file over 20 MB, unsupported format, duplicate file in the theme) shown in the upload area; document processing error shown in the document's detail with the message and a "Retry" action; session expired → redirect to the login page, keeping the unsent message.</p>
+    </section>
+
+    <!-- AC4: admin overview -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">AC4</span>
+            <h2>Administration overview (control room in the workspace)</h2>
+            <p>Profile: administrator</p>
+        </div>
+        <div class="proto-frame">
+            <div class="ac-app ac-admin">
+                <nav class="a-rail" aria-label="Main navigation">
+                    <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions">
+                    <div class="a-nav-item"><span class="a-icon">◆</span>Chat</div>
+                    <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                    <div class="a-rail-section">ADMINISTRATION</div>
+                    <div class="a-nav-item a-nav-active"><span class="a-icon">◎</span>Overview</div>
+                    <div class="a-nav-item"><span class="a-icon">☰</span>Conversations</div>
+                    <div class="a-nav-item"><span class="a-icon">⟲</span>Backups</div>
+                    <div class="a-nav-item"><span class="a-icon">☺</span>Users ↗</div>
+                    <div class="a-rail-user">
+                        <span class="avatar">AS</span>
+                        <div>Ana Silva<br><span class="badge badge-role">administrator</span></div>
+                    </div>
+                </nav>
+                <div class="c-control">
+                    <div class="c-block">
+                        <div class="c-block-head"><h2>Knowledge base</h2><span class="btn btn-primary">Upload documents</span></div>
+                        <div class="c-figure-row">
+                            <div><div class="c-figure">63</div><div class="small muted">documents in 4 themes</div></div>
+                            <div><div class="c-figure">1</div><div class="small muted">processing</div></div>
+                            <div><div class="c-figure" style="color:var(--bps-red-dark)">1</div><div class="small muted">with errors</div></div>
+                        </div>
+                        <div style="margin-top:16px">
+                            <div class="c-queue-item"><span>Onboarding Handbook (scanned).pdf</span><span class="badge badge-processing">OCR 14/40</span></div>
+                            <div class="c-queue-item"><span>Holiday calendar.html</span><span class="badge badge-error">Error · no readable text</span></div>
+                        </div>
+                    </div>
+                    <div class="c-block">
+                        <div class="c-block-head"><h2>Backups</h2><span class="btn btn-secondary">Create backup</span></div>
+                        <p>Last backup <strong>11 Dec 2026 09:00</strong> · 412 MB · <span class="badge badge-ready">Completed</span></p>
+                        <p class="small muted" style="margin-top:8px">3 backups stored · <span class="btn btn-ghost">Open backups →</span></p>
+                        <hr class="signal-line" style="margin:20px 0">
+                        <h2 style="font-size:20px;margin-bottom:8px">Housekeeping</h2>
+                        <p class="small">Last run today 03:00 · 42 conversations and 1 380 audit records older than 30 days deleted.</p>
+                    </div>
+                    <div class="c-block c-control-wide">
+                        <div class="c-block-head"><h2>Recent activity</h2><span class="btn btn-ghost">Open audit log →</span></div>
+                        <div class="c-audit">
+                            11:31:02 · joao.costa · <span class="c-audit-action">WRITE_FILE_APPROVED</span> · tools/export_training.py<br>
+                            11:20:40 · ana.silva · <span class="c-audit-action">DOCUMENT_UPLOADED</span> · Onboarding Handbook (scanned).pdf → Human Resources<br>
+                            10:42:17 · joao.costa · <span class="c-audit-action">READ_URL</span> · www.example.gov/telework-guidance<br>
+                            10:42:15 · joao.costa · <span class="c-audit-action">SEARCH_KNOWLEDGE</span> · themes=[Human Resources] · 4 passages<br>
+                            09:00:00 · ana.silva · <span class="c-audit-action">BACKUP_CREATED</span> · 412 MB
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <p class="proto-note">Knowledge base: screen A3. Conversations of all users: the table of C4 inside this layout; opening a conversation shows it read-only with its context panel. Backups: screen A4 (restore confirmation), followed by the maintenance page B4 while the restore runs.</p>
+    </section>
+
+    <!-- AC5: small screens -->
+    <section class="proto-screen">
+        <div class="proto-caption">
+            <span class="proto-number">AC5</span>
+            <h2>Small screens (below 900 px)</h2>
+            <p>Profile: user · phone width 390 px</p>
+        </div>
+        <div class="proto-frame">
+            <div class="ac-phones">
+                <div>
+                    <div class="ac-phone">
+                        <div class="ac-phone-top"><span>☰</span><img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">Remote work allowance</div>
+                        <div class="ac-phone-body">
+                            <div class="a-bubble" style="background:var(--bps-stone-tint);align-self:flex-end">How much is the remote work allowance?</div>
+                            <div class="a-tool-line">✓ Searched Human Resources · 4 passages</div>
+                            <div class="a-bubble" style="background:var(--bps-ivory)">The allowance is <strong>€35</strong> per month for at least 8 remote days <span class="citation">1</span>.</div>
+                            <span class="btn btn-ghost" style="align-self:flex-start">Sources (2) →</span>
+                        </div>
+                        <div class="ac-phone-composer"><div class="input"><span class="input-placeholder">Ask a question…</span></div></div>
+                    </div>
+                    <div class="ac-phone-label">Chat</div>
+                </div>
+                <div>
+                    <div class="ac-phone">
+                        <div class="ac-phone-top"><span>☰</span><img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">Remote work allowance</div>
+                        <div class="ac-phone-body">
+                            <div class="a-bubble" style="background:var(--bps-stone-tint);align-self:flex-end">How much is the remote work allowance?</div>
+                        </div>
+                        <div class="ac-phone-shade"></div>
+                        <div class="ac-sheet" aria-label="Context used by the assistant">
+                            <span class="ac-sheet-handle"></span>
+                            <strong>Context of this answer</strong>
+                            <div class="c-chips"><span class="chip chip-active">Human Resources</span></div>
+                            <div class="c-passage ac-passage-selected">
+                                <div class="c-passage-head"><span><span class="citation">1</span> HR Policy 2026.pdf · p. 12</span><span class="c-score">0.86</span></div>
+                                "…a monthly allowance of €35 is paid to employees who work remotely for at least 8 days…"
+                            </div>
+                        </div>
+                    </div>
+                    <div class="ac-phone-label">Context panel as a bottom sheet</div>
+                </div>
+                <div>
+                    <div class="ac-phone">
+                        <div class="ac-phone-top"><span>☰</span><img class="logo-symbol" src="logo-brainplaysolutions-image.png" alt="BrainPlay Solutions">Remote work allowance</div>
+                        <div class="ac-phone-body"></div>
+                        <div class="ac-phone-shade"></div>
+                        <nav class="ac-phone-drawer" aria-label="Main navigation">
+                            <img class="logo-full" src="logo-brainplaysolutions.png" alt="BrainPlay Solutions" style="height:26px;margin-bottom:16px">
+                            <div class="a-nav-item a-nav-active"><span class="a-icon">◆</span>Chat</div>
+                            <div class="a-nav-item"><span class="a-icon">▤</span>Knowledge base</div>
+                            <div class="a-list-group">Conversations</div>
+                            <div class="a-list-item a-list-item-active">Remote work allowance</div>
+                            <div class="a-list-item">Calibration procedure QP-07</div>
+                            <div class="a-list-item">Summary of supplier audit</div>
+                            <span class="btn btn-primary" style="margin-top:12px;justify-content:center">+ New conversation</span>
+                        </nav>
+                    </div>
+                    <div class="ac-phone-label">Navigation and history in a drawer</div>
+                </div>
+            </div>
+        </div>
+        <div class="proto-note ac-breakpoints">
+            <strong>Breakpoints</strong>
+            <table class="table" style="margin-top:8px">
+                <thead><tr><th>Width</th><th>Rail</th><th>Conversation list</th><th>Context panel</th></tr></thead>
+                <tbody>
+                <tr><td>≥ 1440 px</td><td>Full (compact when the panel is open)</td><td>Column</td><td>Side column</td></tr>
+                <tr><td>1200 – 1439 px</td><td>Compact</td><td>Column</td><td>Side column</td></tr>
+                <tr><td>900 – 1199 px</td><td>Compact</td><td>Collapsible</td><td>Overlay over the chat</td></tr>
+                <tr><td>&lt; 900 px</td><td>Drawer (☰)</td><td>Inside the drawer</td><td>Bottom sheet</td></tr>
+                </tbody>
+            </table>
+            <p style="margin-top:8px">Administration screens are designed for ≥ 1200 px; below that they stack vertically and tables scroll horizontally. The <code>write_file</code> confirmation card uses the full width on small screens.</p>
+        </div>
+    </section>
+
+</main>
+</body>
+</html>

@@ -120,7 +120,7 @@ Allowed communication paths (all other paths are blocked by network policies, se
 | `housekeeping` | `@Scheduled` task: deletes conversations older than `housekeeping.conversation-retention-days` (default 30) and `webapp` audit records older than `housekeeping.audit-retention-days` (default 30). Schedule and retention are configurable. |
 | `backup` | Backups (`administrator` only): creates a backup or restore Kubernetes Job from a fixed template, follows its status, lists the backups, streams a backup as a download, and puts the application in maintenance mode during a restore (sections 6.5 and 6.6). |
 
-**Front end** — React single-page application (JavaScript, built with Vite), language `en-GB`, styles in reusable CSS files following `docs/dev/usability/brainplay-solutions-visual-style.md`. The production build is packaged inside the Spring Boot jar and served as static content, so there is a single `web-server` container. Main screens (to be prototyped before implementation):
+**Front end** — React single-page application (JavaScript, built with Vite), language `en-GB`, styles in reusable CSS files following `docs/dev/usability/brainplay-solutions-visual-style.md`. The production build is packaged inside the Spring Boot jar and served as static content, so there is a single `web-server` container. The selected usability design is **A + C** (workspace layout with an optional context panel), described in `docs/dev/usability/web-server-prototypes/web-server-prototypes-en-GB.md`. Main screens:
 
 - Chat (with the list of the user's own conversations and the sources cited by each answer)
 - Knowledge base: themes and documents, with processing status (`administrator`; read-only list for `user`)

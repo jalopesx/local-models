@@ -5,9 +5,9 @@
 # Local Models — Web Server Usability Prototypes
 
 **Document:** Web Server Usability Prototypes
-**Version:** 0.1 (for review)
+**Version:** 0.2 (for review)
 **Date:** 2026-12-11
-**Status:** Three proposals for decision — no application code written
+**Status:** Design selected: A + C — no application code written
 
 <div style="page-break-after: always;"></div>
 
@@ -26,6 +26,7 @@ Open the HTML files in `resources/` in a browser (they work offline):
 | A — Classic workspace | [`resources/proposal-a-workspace.html`](resources/proposal-a-workspace.html) |
 | B — Focused reading | [`resources/proposal-b-reading.html`](resources/proposal-b-reading.html) |
 | C — Transparent context | [`resources/proposal-c-context.html`](resources/proposal-c-context.html) |
+| **Selected — A + C** | [`resources/proposal-ac-selected.html`](resources/proposal-ac-selected.html) |
 
 Shared styles and design tokens are in `resources/prototypes.css`; each proposal has its own CSS file.
 
@@ -90,8 +91,46 @@ The chat sits next to a permanent context panel. The panel shows the themes sear
 - **Retention:** the 30-day retention of conversations is stated where the history is listed.
 - **Focus:** keyboard focus uses a two-colour ring (Signal Gold and Deep Graphite).
 
-## 7. Decision requested
+## 7. Decision
 
-Choose one proposal, or a combination. One example: the layout of A with the context panel of C as an optional side panel, and the restore and maintenance screens of B. Once the choice is made, the selected screens will be detailed (empty states, errors, small-screen layout) before implementation.
+Selected design: **A + C**. It combines the layout of proposal A, the context panel of proposal C as an optional side panel, and the control-room overview of C for administrators. The restore and maintenance screens come from proposal B.
+
+## 8. Selected design (A + C)
+
+Prototype: [`resources/proposal-ac-selected.html`](resources/proposal-ac-selected.html) (styles in `resources/proposal-ac.css`, built on the CSS of A and C).
+
+### 8.1 Rules
+
+| Topic | Rule |
+|---|---|
+| Layout | Navigation rail, conversation list and chat (proposal A). |
+| Context panel | Closed by default. It opens with the *Context* button in the chat header, with *Sources (n)* under an answer, or by selecting a citation, which highlights the matching passage. The open/closed choice is remembered per user. |
+| Rail | Full width with labels; collapses to icons when the context panel is open or the screen is narrower than 1440 px. |
+| Panel content | Themes searched (excluded themes are shown struck through and named), passages used with relevance score, web pages read. |
+| `write_file` confirmation | Always a card in the message flow (screen A2), whether the panel is open or not. The chat header shows "Waiting for your confirmation" until the user decides. |
+| Administration | Rail section *Administration*: Overview (control room, AC4), Conversations (table of C4; opening one shows it read-only with its context panel), Backups (A4), Users (Keycloak console, new tab). The Knowledge base screen is A3. |
+| Restore | Confirmation dialog of A4 (type `RESTORE`), then the maintenance page of B4 while the restore runs. |
+
+### 8.2 Screens
+
+| Screen | Content |
+|---|---|
+| AC1 | Chat with the context panel open, compact rail, citation selected |
+| AC2 | Empty states: first conversation (introduction and examples), no history; empty knowledge base described in the note |
+| AC3 | Errors: model unavailable (banner, message kept), web page not read (time-out), address not written by the user (blocked); other errors described in the note |
+| AC4 | Administration overview: knowledge base and processing queue, backups, housekeeping, recent audit activity |
+| AC5 | Small screens: chat, context panel as a bottom sheet, navigation and history in a drawer; breakpoint table |
+| A2, A3, A4, B4 | Reused unchanged from the original proposals |
+
+### 8.3 Breakpoints
+
+| Width | Rail | Conversation list | Context panel |
+|---|---|---|---|
+| ≥ 1440 px | Full (compact when the panel is open) | Column | Side column |
+| 1200 – 1439 px | Compact | Column | Side column |
+| 900 – 1199 px | Compact | Collapsible | Overlay over the chat |
+| < 900 px | Drawer | Inside the drawer | Bottom sheet |
+
+Administration screens are designed for widths of 1200 px and above. Below that they stack vertically and tables scroll horizontally.
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*
