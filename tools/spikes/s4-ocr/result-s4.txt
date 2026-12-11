@@ -1,0 +1,6 @@
+tesseract 5.5.0
+scanned PDF: 40 pages, 154.7 MB, text layer: False
+sequential (OMP_THREAD_LIMIT=1): 0.8 s per page -> about 0.5 min for 40 pages
+4 parallel workers: 9 s for 40 pages (0.2 min)
+text similarity with the original: mean 1.000, min 0.997
+sample (page 1): Página 1 O subsídio mensal de teletrabalho é de 35 euros, pago com o vencimento aos colaboradores que trabalhem remotamente pelo menos oito dias por mês. A calibração dos equipamentos de medição é feita anualmente, de acordo com o procedimento QP-07, e os registos são guardados durante cinco anos. O

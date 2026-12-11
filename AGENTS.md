@@ -23,7 +23,9 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Build, Test & Run
 
 - Requires JDK 26 and Maven 3.9+. 
-- Tests use JUnit 4:
+- Tests use JUnit 5 (JUnit Jupiter), for all Java code.
+- Node.js (LTS) must be preinstalled on the PC: the Maven build uses it to build the React front end and never downloads it.
+- The PDF export of the documentation is done by a Java library inside the Maven build (no external tools such as Pandoc or LaTeX).
 - Java formatting is enforced by Spotless with the Eclipse formatter profile `eclipse-formatter.xml` (4-space indent, lines wrapped only above 200 columns, manual line wraps and comments left as written). VS Code uses the same profile through `java.format.settings.url` in `.vscode/settings.json` and formats on save. `spotless:check` runs in the `validate` phase, so any build fails on unformatted Java code:
 - Run from the repository root.
 
@@ -185,7 +187,7 @@ This repository stores a closed architecture of a LLM running local without expo
 # Architecture 
 
 - All servers should be installed using a standard Kubernetes architecture
-- Kubernetes network policies are enforced with **Calico**, installed with Helm like the other components. Only the `mcp-server` has egress to the internet (reading the web pages given by the user).
+- Kubernetes `NetworkPolicy` manifests describe the allowed communication paths and are kept in the repository (raw manifests and Helm), but they are **not enforced** on the development PC: Docker Desktop Kubernetes has no network plugin that supports them, and Calico cannot run on it (spike S1). They take effect when the system is deployed on a cluster with a policy-capable network plugin. Security must therefore not depend on them: every component authenticates its callers, internal services are `ClusterIP` only, and only the `mcp-server` needs the internet (reading the web pages given by the user).
 - Model files (LLM and embeddings) are preloaded on the host volume; the `llm-server` and the `embedding-server` run offline and never access the internet.
 - The `llm-server` is a `ClusterIP` service: only reachable inside the cluster (`kubectl port-forward` for the console chat apps).
 - All Java code (console chat apps and `web-server`) is kept in a single Maven module.

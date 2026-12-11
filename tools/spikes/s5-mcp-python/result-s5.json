@@ -1,0 +1,94 @@
+{
+  "tools": [
+    {
+      "name": "search_knowledge",
+      "description": "Search the knowledge base (fake data).",
+      "inputSchema": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "themes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Themes"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object",
+        "title": "search_knowledgeArguments"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "write_file",
+      "description": "Write a file in the code folder (fake: nothing is written).",
+      "inputSchema": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content"
+        ],
+        "type": "object",
+        "title": "write_fileArguments"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    }
+  ],
+  "search_knowledge": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"query\": \"remote work allowance\",\n  \"themes\": [\n    \"Human Resources\"\n  ],\n  \"chunks\": [\n    {\n      \"text\": \"A monthly allowance of 35 EUR.\",\n      \"document\": \"HR Policy 2026.pdf\",\n      \"page\": 12\n    }\n  ]\n}"
+      }
+    ],
+    "isError": false,
+    "resultType": "complete"
+  },
+  "write_file": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"filename\": \"a.txt\",\n  \"bytes\": 5,\n  \"written\": false\n}"
+      }
+    ],
+    "isError": false,
+    "resultType": "complete"
+  },
+  "admin_with_token": [
+    200,
+    "{\"admin\":\"ok\",\"user\":\"spike-user\"}"
+  ],
+  "admin_without_token": [
+    401,
+    "{\"error\":\"unauthorized\"}"
+  ],
+  "mcp_without_token": 401
+}

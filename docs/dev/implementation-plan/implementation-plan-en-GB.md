@@ -5,9 +5,9 @@
 # Local Models — Implementation Plan
 
 **Document:** Implementation Plan
-**Version:** 0.1 (for review)
+**Version:** 0.2
 **Date:** 2026-12-11
-**Status:** Proposed — no code has been written
+**Status:** Approved — phase P0 complete (report: `docs/dev/spikes/spikes-p0-en-GB.md`)
 
 <div style="page-break-after: always;"></div>
 
@@ -38,7 +38,7 @@ flowchart LR
     P3 --> P5
     P4 --> P5
     P5 --> P6["P6 web-server front end"]
-    P0 --> P7["P7 Calico and network policies"]
+    P0 --> P7["P7 Network policies"]
     P6 --> P8["P8 Integration, QA, deployment"]
     P7 --> P8
     P8 --> P9["P9 Manuals and PDF export"]
@@ -53,7 +53,7 @@ flowchart LR
 | P4 `mcp-server` rewrite (4a–4c) | `mcp-core_cc`, `mcp-knowledge_cc`, `mcp-read-url_cc` | L | P6 skeleton |
 | P5 `web-server` back end (5a–5d) | `web-core_cc`, `web-chat_cc`, `web-admin_cc`, `web-backup_cc` | L | P6 (against mocks) |
 | P6 `web-server` front end | `web-ui_cc` | L | P5 (against mocks) |
-| P7 Calico and network policies | `network-policies_cc` | M | P1, P2, P3 |
+| P7 Network policies (not enforced on Docker Desktop) | `network-policies_cc` | S | P1, P2, P3 |
 | P8 Integration, QA, deployment | `integration_cc` | M | — |
 | P9 Manuals and PDF export | `manuals_cc` | M | (PDF export can start any time) |
 
@@ -166,6 +166,7 @@ Acceptance: from an MCP client, an administrator token can upload a document and
 Spring Boot in the single Maven module (`src/java/org/jalopesx/web/…`), packaged as its own jar next to the console chat jar.
 
 **P5a — Core** (`web-core_cc`):
+- **Tests:** the existing Java tests move from JUnit 4 to JUnit 5 (Jupiter), in `pom.xml` and in `src/test/java`.
 - **Build:** Maven configuration for Spring Boot.
 - **Configuration and data:** `application.yaml`, `webapp` datasource with Flyway (`conversations`, `messages`, `message_sources`, `audit_log`, `backups`, `restores`).
 - **Security:** OIDC login against Keycloak, session kept on the server (Backend-for-Frontend), CSRF protection, role mapping.
@@ -191,7 +192,7 @@ Spring Boot in the single Maven module (`src/java/org/jalopesx/web/…`), packag
   - switches maintenance mode on, runs the restore Job and restarts the services;
   - rebuilds the backups list from `backup.json` files.
 
-Tests (JUnit, see question Q1):
+Tests (JUnit 5):
 - **Unit:** tool-call loop with a fake vLLM and a fake MCP server; `read_url` address check; confirmation flow (approve, reject, expire, other user); role checks on every endpoint; housekeeping; backup and restore orchestration with a fake Kubernetes client.
 - **Integration:** with disposable PostgreSQL and Keycloak containers.
 
@@ -199,7 +200,7 @@ Acceptance: through the REST API, a user can have a full chat with knowledge sea
 
 ### P6 — `web-server` front end
 
-React (Vite) in `src/web-ui/`, built by Maven and packaged in the `web-server` jar. Styles in reusable CSS files based on the prototype tokens. Language `en-GB`.
+React (Vite) in `src/web-ui/`, built by Maven with the Node.js installed on the PC (the build does not download Node.js) and packaged in the `web-server` jar. Styles in reusable CSS files based on the prototype tokens. Language `en-GB`.
 
 Deliverables — the screens of the selected design:
 - **Chat:**
@@ -221,10 +222,11 @@ Tests: component tests (Vitest + Testing Library), including role-based visibili
 
 Acceptance: all screens implemented as in the prototypes; keyboard navigation and focus ring on every interactive element.
 
-### P7 — Calico and network policies
+### P7 — Network policies
+
+Calico is not installed: spike S1 showed it cannot run on Docker Desktop Kubernetes, and policies are not enforced there (decision D5). The policies are still written, so that they take effect on a cluster with a policy-capable network plugin.
 
 Deliverables:
-- **Calico:** installed with the `tigera-operator` Helm chart (values in `src/infra/helm/calico/`).
 - **Network policies** (manifests and a Helm chart):
   - default deny;
   - DNS allowed;
@@ -232,11 +234,9 @@ Deliverables:
   - `mcp-server` egress on 80/443, excluding private ranges;
   - no egress for `llm-server` and `embedding-server`.
 
-Depends on spike S1.
+Tests: manifest tests that check every path of the architecture has a rule, and that only the `mcp-server` has egress outside the cluster.
 
-Tests: manifest tests. A connectivity test script runs one pod per component and checks every allowed path and a sample of forbidden paths.
-
-Acceptance: the connectivity test passes; forbidden paths time out.
+Acceptance: the policies apply without errors; the deployment manual states that they are not enforced on Docker Desktop.
 
 ### P8 — Integration, QA, deployment
 
@@ -260,7 +260,7 @@ Acceptance: a clean installation on the PC following only the manual; the end-to
 Deliverables:
 - **End-user manual:** `docs/manuals/manual-end-user/…-pt-PT.md` and `…-en-GB.md`.
 - **Administrator manual:** themes, documents, conversations, backups and restore, users in Keycloak; `pt-PT` and `en-GB`.
-- **PDF export in the Maven build:** every document under `docs/` (except `docs/logos` and `docs/external-documents`) is exported to `target/documentation`, with:
+- **PDF export in the Maven build, with a Java library (no Pandoc or LaTeX):** every document under `docs/` (except `docs/logos` and `docs/external-documents`) is exported to `target/documentation`, with:
   - a cover page with the document name, the logo and the generation date;
   - the logo in the header of the following pages;
   - the image logo and the confidentiality disclaimer in the footer.
@@ -281,18 +281,19 @@ Tests: a build test checks that every eligible document produces a PDF.
 
 | Risk | Mitigation |
 |---|---|
-| Calico does not work on Docker Desktop (S1) | Decide before P7; the other phases do not depend on it. |
+| Calico does not work on Docker Desktop (S1: confirmed) | Decided: policies kept but not enforced on the development PC (decision D5). |
 | Java libraries not ready for JDK 26 (S2) | Found in P0; fallback is to compile for the latest supported release while still running on JDK 26. |
 | Slow OCR and embeddings on CPU (S3, S4) | Ingestion is asynchronous; limits are configurable; the GPU option is documented. |
 | 8192-token context too small with 3 web pages | Budgets configurable; revisit `--max-model-len` after P5b measurements. |
 
-## 7. Questions Before Starting
+## 7. Decisions Before Starting
 
-| # | Question |
+| # | Decision |
 |---|---|
-| Q1 | `AGENTS.md` requires **JUnit 4**, but Spring Boot's test support is based on JUnit 5 (Jupiter). Options: (a) keep JUnit 4 for all tests, running them through the JUnit Vintage engine (works, but loses some Spring test features); (b) allow JUnit 5 for the `web-server` and keep JUnit 4 for the existing code; (c) move all Java tests to JUnit 5 and update `AGENTS.md`. |
-| Q2 | The React front-end build needs Node.js during the Maven build (the `frontend-maven-plugin` downloads it on the first build). Is that download acceptable on the development PC, or must Node.js be preinstalled? |
-| Q3 | PDF export of the documentation (P9): use Pandoc with a LaTeX template (best layout, needs Pandoc and a TeX distribution installed), or a Java library inside the Maven build (no extra installation, simpler layout)? |
-| Q4 | Start with P0 (spikes) as proposed, or go straight to P1 to P3 and accept the risks? |
+| D1 | All Java tests use **JUnit 5** (Jupiter); the existing JUnit 4 tests are migrated in P5a. |
+| D2 | **Node.js** is preinstalled on the PC; the Maven build uses it and never downloads it. |
+| D3 | **PDF export** with a Java library inside the Maven build. |
+| D4 | Implementation starts with **P0** (technical spikes). |
+| D5 | After spike S1 (no-go): **no Calico**. Network policies are kept in the repository but not enforced on the development PC. |
 
 *This document belongs to BrainPlay Solutions and all information included is strictly confidential all rights reserved, no part of this publication may be produced, stored in a retrieval system, or transmitted in any form or by any means electronic, mechanical photocopying or otherwise.*

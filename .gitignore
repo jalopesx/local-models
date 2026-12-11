@@ -29,3 +29,7 @@ target/
 # Python
 __pycache__/
 *.pyc
+
+# Spike test credentials (generated locally)
+tools/spikes/**/spike.env
+tools/spikes/**/target/

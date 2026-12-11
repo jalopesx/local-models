@@ -1,0 +1,23 @@
+server:
+  port: 8081
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/webapp
+    username: webapp
+    password: ${SPIKE_DB_PASSWORD}
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: web-server
+            client-secret: ${SPIKE_CLIENT_SECRET}
+            scope: openid,profile
+            authorization-grant-type: authorization_code
+        provider:
+          keycloak:
+            issuer-uri: http://localhost:8180/realms/spike
+spike:
+  mcp:
+    url: http://localhost:8000
+    token: spike-token

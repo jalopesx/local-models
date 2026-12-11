@@ -5,7 +5,7 @@
 # Local Models — Architecture Document
 
 **Document:** Architecture Document
-**Version:** 0.4 (draft for review)
+**Version:** 0.5 (draft for review)
 **Date:** 2026-12-11
 **Status:** Proposed — no code has been written for the components marked *new*
 
@@ -26,7 +26,7 @@ Out of scope: implementation details below the level of modules and tables, and 
 3. **One owner per database.** Each database has exactly one component that holds its credentials. The only exception is the backup job, which reads all databases (section 6.5).
 4. **Authorisation is checked on the server side, twice for knowledge changes.** The `web-server` checks the profile, and the `mcp-server` checks it again.
 5. **Everything is logged.** Every MCP action and every interaction with the `web-server` produces an audit record.
-6. **Standard Kubernetes deployment.** Every server is a Kubernetes workload in the `local-models` namespace, deployable with raw manifests or Helm. Network policies are enforced by Calico.
+6. **Standard Kubernetes deployment.** Every server is a Kubernetes workload in the `local-models` namespace, deployable with raw manifests or Helm. Network policies are written for every path but are not enforced on the development PC (section 9.3).
 7. **Offline by default.** Model files are preloaded; only the `mcp-server` may reach the internet, and only to read the web pages whose addresses the user gives.
 
 ## 3. Components Overview
@@ -40,7 +40,6 @@ Out of scope: implementation details below the level of modules and tables, and 
 | `vector-db-server` | new | PostgreSQL + pgvector | Databases `knowledge`, `webapp` and `keycloak` |
 | `auth-server` | new | Keycloak | Users, profiles (roles), passwords, login pages |
 | `backup` job | new | PostgreSQL client (`pg_dump`), Kubernetes Job | Backup of the three databases, created on demand by the `web-server` |
-| Calico | new (infrastructure) | Calico, installed with the `tigera-operator` Helm chart | Enforcement of Kubernetes network policies |
 
 ## 4. Architecture Diagram
 
@@ -48,7 +47,7 @@ Out of scope: implementation details below the level of modules and tables, and 
 flowchart LR
     browser["Browser<br/>(React UI)"]
 
-    subgraph cluster["Kubernetes namespace: local-models (Calico network policies)"]
+    subgraph cluster["Kubernetes namespace: local-models"]
         web["web-server<br/>Spring Boot"]
         auth["auth-server<br/>Keycloak"]
         llm["llm-server<br/>vLLM + Qwen3-14B-AWQ"]
@@ -85,7 +84,7 @@ flowchart LR
     mcp -. "read_url only (HTTP/HTTPS)" .-> sites
 ```
 
-Allowed communication paths (all other paths are blocked by network policies, section 9.3):
+Allowed communication paths (described by the network policies of section 9.3):
 
 | From | To | Purpose |
 |---|---|---|
@@ -172,7 +171,7 @@ The code-folder tools (`list_files`, `read_file`, `write_file`) are kept from th
 4. The readable text is extracted (main content only, without menus, scripts and adverts; HTML and PDF supported) with `trafilatura`.
 5. The text is cut to a configurable token budget (default ~1500 tokens per page), and at most a configurable number of pages (default 3) are read per message, so that they fit in the 8192-token context together with the conversation.
 
-The tool result marks the page text as **untrusted external content** (section 9.5). Addresses that resolve to private, loopback or cluster IP ranges are never opened (protection against requests to internal services), and the network policy blocks them as well.
+The tool result marks the page text as **untrusted external content** (section 9.5). Addresses that resolve to private, loopback or cluster IP ranges are never opened (protection against requests to internal services). The network policy also blocks them where policies are enforced.
 
 **Logging and housekeeping** — every MCP call and every administration request is written to the `mcp_audit_log` table and to the container's standard output (JSON lines). A scheduled task in the `mcp-server` deletes `mcp_audit_log` records older than the audit retention (default 30 days, the same configuration value as the `web-server`). It runs in the `mcp-server` because it owns the `knowledge` database.
 
@@ -213,10 +212,6 @@ Keycloak, using the `keycloak` database. The realm `local-models` is imported at
 - The **first administrator** account. Its user name and temporary password are not in the file: they are placeholders filled from environment variables bound to a Kubernetes Secret created at installation. The password must be changed at first login.
 
 Keycloak is exposed to the browser for the login pages only; its administration console is restricted (section 9.2). Keycloak makes no outbound internet calls.
-
-### 5.7 Calico
-
-Calico is installed in the cluster with the official `tigera-operator` Helm chart; its values are kept in the repository (section 11). It enforces the `NetworkPolicy` objects of section 9.3. Its compatibility with the Docker Desktop Kubernetes cluster must be checked first (section 10).
 
 ## 6. Main Flows
 
@@ -423,7 +418,6 @@ All configuration is in standard `.yaml` / `.properties` files, overridden in Ku
 | `mcp-server` | `config.yaml` | `upload.max-size-mb` (20), `upload.formats`, `ocr.languages` (`por+eng`), `chunking.size-tokens`, `chunking.overlap-tokens`, `search.top-k`, `search.max-top-k`, `embedding.url`, `oidc.issuer`, `knowledge` datasource, `code-folder`, `read-url.max-pages-per-message` (3), `read-url.page-token-budget` (1500), `read-url.timeout-seconds`, `read-url.max-page-size-mb`, `housekeeping.audit-retention-days` (30), `housekeeping.cron` |
 | `vector-db-server` | init SQL + Secret | database and user names, passwords |
 | `auth-server` | realm JSON + Secret | roles, client, password policy, event expiration, first administrator |
-| Calico | Helm values | operator and network settings |
 
 Values shared by several components (maximum upload size, audit retention) are defined once in a common ConfigMap and read by each of them.
 
@@ -450,7 +444,16 @@ Docker Desktop binds `LoadBalancer` services to `localhost`, so nothing is publi
 
 ### 9.3 Network policies
 
-Kubernetes `NetworkPolicy` objects, enforced by Calico, implement the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTP (80) and HTTPS (443), for `read_url` (the pages given by the user, which can be any site). Private, loopback and cluster IP ranges are excluded from this egress rule. The open-source Calico policies match IP addresses, not domain names; every outgoing request is logged by the `mcp-server`. The `llm-server` and `embedding-server` have no egress at all (models are preloaded).
+Kubernetes `NetworkPolicy` objects describe the paths of section 4: default deny for ingress and egress in the namespace, DNS allowed, then one explicit allow rule per path. Only the `mcp-server` has egress outside the cluster, on HTTP (80) and HTTPS (443), for `read_url`, with private, loopback and cluster IP ranges excluded. The `llm-server` and `embedding-server` have no egress (models are preloaded).
+
+**These policies are not enforced on the development PC.** Docker Desktop Kubernetes runs pods without a network plugin able to enforce them, and Calico cannot run on it (spike S1, `docs/dev/spikes/spikes-p0-en-GB.md`). They are kept and tested as manifests, and take effect when the system runs on a cluster with a policy-capable network plugin. Until then the design does not rely on them:
+
+- every internal service is `ClusterIP` and is not published outside the cluster;
+- the `mcp-server` and the `web-server` authenticate every request (user access token); the databases require their own credentials;
+- the `mcp-server` blocks `read_url` requests to private, loopback and cluster addresses in its own code;
+- the `llm-server` and the `embedding-server` run offline (`HF_HUB_OFFLINE=1`).
+
+What is **not** prevented without enforcement: a compromised pod could open connections to other pods or to the internet. This is accepted for the development PC (decision D16).
 
 ### 9.5 Untrusted external content (prompt injection)
 
@@ -475,7 +478,7 @@ Web pages opened by `read_url` are written by third parties and can contain text
 
 ## 10. Risks and Constraints
 
-1. **Calico on Docker Desktop.** Docker Desktop's Kubernetes ships with its own network setup, and installing Calico on it is not an officially supported configuration. It must be tested first (proof of concept in a disposable cluster) before being part of the deployment manual.
+1. **Network policies not enforced.** On the development PC the network policies are not enforced (section 9.3); isolation relies on authentication, `ClusterIP` services and the checks in the `mcp-server`.
 2. **GPU memory.** 16 GB of dedicated VRAM; the "shared" 16 GB is system RAM and is not usable as VRAM in practice. The LLM uses about 80 %. The embeddings therefore run on the CPU, which makes ingestion of large OCR documents slow (minutes) but does not affect chat latency much (one query embedding per search).
 3. **Context window (8192 tokens).** Limits history and retrieved chunks per answer; mitigated by token budgets (section 5.3).
 4. **Reading web pages.** `read_url` opens the sites given by the user, which see the requests (and the PC's public IP address); this is the only flow where information leaves the machine. Addresses are not filtered beyond the rules of section 5.2; all of them are logged.
@@ -495,7 +498,7 @@ Web pages opened by `read_url` are written by third parties and can contain text
 | `src/main/resources/` | `application.yaml`, built React assets, HTML/JS snippets, backup Job template |
 | `src/web-ui/` | React front-end sources (Vite project), built by Maven |
 | `src/python/mcp-server/` | `mcp-server` (MCP endpoint, admin API, ingestion worker, housekeeping) |
-| `src/infra/k8s/<component>/`, `src/infra/helm/<component>/` | Manifests and Helm charts for `web-server`, `mcp-server`, `embedding-server`, `vector-db-server`, `auth-server`, `llm-server`, network policies, and Calico (Helm values for `tigera-operator`) |
+| `src/infra/k8s/<component>/`, `src/infra/helm/<component>/` | Manifests and Helm charts for `web-server`, `mcp-server`, `embedding-server`, `vector-db-server`, `auth-server`, `llm-server`, and network policies |
 | `src/infra/docker/<component>/` | Dockerfiles for the images built locally (`web-server`, `mcp-server` with Tesseract, `backup`) |
 | `src/bin/` | Scripts, including the model preload script |
 | `config/` | Keycloak realm JSON, database init SQL, default configuration files |
@@ -507,7 +510,7 @@ With a single Maven module, the build produces two jars: the existing console ch
 
 All workloads in the `local-models` namespace, in this order:
 
-1. **Calico** (`tigera-operator` Helm chart, cluster-wide) and the network policies.
+1. **Network policies** (applied, but not enforced on Docker Desktop; section 9.3).
 2. **Model preload**: a script in `src/bin/` downloads `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder, once, before installation (the only step that needs the internet).
 3. `vector-db-server` (StatefulSet + PVC), with the database Secrets.
 4. `auth-server`, with the first administrator Secret.
@@ -536,7 +539,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D13 | `--max-model-len` stays at 8192 for now |
 | D14 | `llm-server` becomes `ClusterIP` |
 | D15 | Model files preloaded; `llm-server` and `embedding-server` run offline |
-| D16 | Calico enforces network policies, installed with Helm |
+| D16 | Network policies are kept in the repository but not enforced on the development PC: Calico cannot run on Docker Desktop (spike S1) |
 | D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
 
 ## 14. Open Questions
