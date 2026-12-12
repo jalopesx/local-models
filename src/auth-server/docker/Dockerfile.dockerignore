@@ -1,0 +1,3 @@
+# Build context: src/auth-server. Only the Keycloak configuration is sent to the Docker engine.
+*
+!config/

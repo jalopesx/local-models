@@ -3,23 +3,78 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!--
+        Parent of one module per image: src/<image-name>/pom.xml (see AGENTS.md and docs/dev/<image-name>).
+        Each module writes its deliverables into target/<image-name>/ (Maven's own work files: target/<image-name>/build).
+          mvn verify                                   compiles, tests and assembles every image folder (no Docker needed)
+          mvn -pl src/<image-name> -am -Pimage package builds (or pulls) one image into Docker Desktop and writes
+                                                       target/<image-name>/<image-name>-location.md
+        Deploy and startup are not part of the build: target/<image-name>/deploy-<image-name>.* and startup-<image-name>.*
+    -->
     <groupId>org.jalopesx</groupId>
     <artifactId>local-models</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <packaging>jar</packaging>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>src/k8s</module>
+        <module>src/vector-db-server</module>
+        <module>src/auth-server</module>
+        <module>src/embedding-server</module>
+        <module>src/llm-server</module>
+        <module>src/mcp-server</module>
+        <module>src/web-server</module>
+        <module>src/chat-apps</module>
+    </modules>
 
     <properties>
         <maven.compiler.release>26</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Repository root: the folder that holds .mvn/ (found by Maven from any module folder). -->
+        <repo.root>${maven.multiModuleProjectDirectory}</repo.root>
+        <!-- Deliverables of the module: each module sets image.name (this parent writes nothing there). -->
+        <image.name>local-models-parent</image.name>
+        <image.output>${repo.root}/target/${image.name}</image.output>
+        <!-- The image of the module (set by each image module), used in its location file. -->
+        <image.ref>${image.name}</image.ref>
         <!-- Jackson 2 for the console chat app; the web-server uses Jackson 3 from Spring Boot. -->
         <jackson.version>2.19.2</jackson.version>
         <!-- Versions validated in spike S2 (docs/dev/spikes). -->
         <spring-boot.version>4.2.0</spring-boot.version>
         <kubernetes-client.version>28.0.0</kubernetes-client.version>
-        <!-- Front end (src/web-ui): built with the Node.js and npm installed on the PC (never downloaded by the build).
-             -Dweb-ui.skip=true leaves it out (for example to build only the console chat app). -->
-        <web-ui.skip>false</web-ui.skip>
-        <web-ui.test.skip>${skipTests}</web-ui.test.skip>
+
+        <!--
+            Image versions: the only place where they are set. The build writes them into the copies of the Helm charts,
+            Kubernetes manifests, scripts and web-server settings in target/<image-name> (placeholders @name@ in src).
+        -->
+        <web-server.image.repository>web-server</web-server.image.repository>
+        <web-server.image.tag>1.0</web-server.image.tag>
+        <web-server.image>${web-server.image.repository}:${web-server.image.tag}</web-server.image>
+        <mcp-server.image.repository>mcp-server</mcp-server.image.repository>
+        <mcp-server.image.tag>2.0</mcp-server.image.tag>
+        <mcp-server.image>${mcp-server.image.repository}:${mcp-server.image.tag}</mcp-server.image>
+        <auth-server.image.repository>auth-server</auth-server.image.repository>
+        <auth-server.image.tag>1.0</auth-server.image.tag>
+        <auth-server.image>${auth-server.image.repository}:${auth-server.image.tag}</auth-server.image>
+        <!-- Base image of the auth-server. -->
+        <keycloak.image>quay.io/keycloak/keycloak:26.6.3</keycloak.image>
+        <!-- External images (used as they are). -->
+        <vector-db-server.image.repository>pgvector/pgvector</vector-db-server.image.repository>
+        <vector-db-server.image.tag>1.0.0-pg18-trixie</vector-db-server.image.tag>
+        <vector-db-server.image>${vector-db-server.image.repository}:${vector-db-server.image.tag}</vector-db-server.image>
+        <llm-server.image.repository>vllm/vllm-openai</llm-server.image.repository>
+        <llm-server.image.tag>v0.34.0</llm-server.image.tag>
+        <llm-server.image>${llm-server.image.repository}:${llm-server.image.tag}</llm-server.image>
+        <embedding-server.image.repository>ghcr.io/huggingface/text-embeddings-inference</embedding-server.image.repository>
+        <embedding-server.image.tag>cpu-1.10.1</embedding-server.image.tag>
+        <embedding-server.image>${embedding-server.image.repository}:${embedding-server.image.tag}</embedding-server.image>
+
+        <!--
+            Written to target/<image-name>/<image-name>-location.md by "docker image inspect" (profile "image").
+            One line on purpose: {{println}} ends each line, so no quotes or new lines reach the command line.
+        -->
+        <image.location.template># ${image.ref}: image location{{println}}{{println}}The image is not saved to disk: it is kept in the local image store of the Docker engine used by the build (Docker Desktop on the development PC).{{println}}{{println}}- Name: {{join .RepoTags `, `}}{{println}}- Image ID: {{.Id}}{{println}}- Uploaded to Docker Desktop: {{.Metadata.LastTagTime}}{{println}}- Image created: {{.Created}}{{println}}- Platform: {{.Os}}/{{.Architecture}}{{println}}- Size: {{.Size}} bytes{{println}}</image.location.template>
+
         <skipTests>false</skipTests>
     </properties>
 
@@ -35,248 +90,175 @@
         </dependencies>
     </dependencyManagement>
 
-    <dependencies>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-            <version>${jackson.version}</version>
-        </dependency>
-        <!-- web-server (Spring Boot): org.jalopesx.web -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-oauth2-client</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-flyway</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-database-postgresql</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kubernetes</groupId>
-            <artifactId>client-java</artifactId>
-            <version>${kubernetes-client.version}</version>
-        </dependency>
-        <!-- Tests: JUnit 5 (Jupiter), Spring test support -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webmvc-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.security</groupId>
-            <artifactId>spring-security-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- Integration tests with a disposable PostgreSQL (skipped when Docker is not available) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-testcontainers</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers-postgresql</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers-junit-jupiter</artifactId>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
-
     <build>
-        <sourceDirectory>src/java</sourceDirectory>
-        <testSourceDirectory>src/test/java</testSourceDirectory>
-        <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.14.0</version>
-                <configuration>
-                    <!-- Spring binds request parameters and record properties by their names. -->
-                    <parameters>true</parameters>
-                </configuration>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.5.3</version>
-            </plugin>
-            <plugin>
-                <!-- React front end: npm ci, vite build into target/classes/static (served by the web-server), vitest in the test phase. -->
-                <groupId>org.codehaus.mojo</groupId>
-                <artifactId>exec-maven-plugin</artifactId>
-                <version>3.5.1</version>
-                <configuration>
-                    <executable>npm</executable>
-                    <workingDirectory>${project.basedir}/src/web-ui</workingDirectory>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>web-ui-install</id>
-                        <phase>generate-resources</phase>
-                        <goals>
-                            <goal>exec</goal>
-                        </goals>
-                        <configuration>
-                            <skip>${web-ui.skip}</skip>
-                            <arguments>
-                                <argument>ci</argument>
-                                <argument>--no-audit</argument>
-                                <argument>--no-fund</argument>
-                            </arguments>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <id>web-ui-build</id>
-                        <phase>process-resources</phase>
-                        <goals>
-                            <goal>exec</goal>
-                        </goals>
-                        <configuration>
-                            <skip>${web-ui.skip}</skip>
-                            <arguments>
-                                <argument>run</argument>
-                                <argument>build</argument>
-                            </arguments>
-                        </configuration>
-                    </execution>
-                    <execution>
-                        <id>web-ui-test</id>
-                        <phase>test</phase>
-                        <goals>
-                            <goal>exec</goal>
-                        </goals>
-                        <configuration>
-                            <skip>${web-ui.test.skip}</skip>
-                            <arguments>
-                                <argument>test</argument>
-                            </arguments>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>com.diffplug.spotless</groupId>
-                <artifactId>spotless-maven-plugin</artifactId>
-                <version>2.46.1</version>
-                <configuration>
-                    <java>
-                        <includes>
-                            <include>src/java/**/*.java</include>
-                            <include>src/test/java/**/*.java</include>
-                        </includes>
-                        <eclipse>
-                            <file>${project.basedir}/eclipse-formatter.xml</file>
-                        </eclipse>
-                    </java>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>spotless-check</id>
-                        <phase>validate</phase>
-                        <goals>
-                            <goal>check</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-shade-plugin</artifactId>
-                <version>3.6.0</version>
-                <executions>
-                    <execution>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>shade</goal>
-                        </goals>
-                        <configuration>
-                            <finalName>local-models-chat</finalName>
-                            <createDependencyReducedPom>false</createDependencyReducedPom>
-                            <!-- The console chat app needs only Jackson 2; the web-server classes are left out. -->
-                            <artifactSet>
-                                <includes>
-                                    <include>com.fasterxml.jackson.core:*</include>
-                                </includes>
-                            </artifactSet>
-                            <filters>
-                                <filter>
-                                    <artifact>org.jalopesx:local-models</artifact>
-                                    <excludes>
-                                        <exclude>org/jalopesx/web/**</exclude>
-                                        <exclude>application*.yaml</exclude>
-                                        <exclude>db/**</exclude>
-                                        <exclude>web/**</exclude>
-                                        <exclude>static/**</exclude>
-                                        <exclude>prompts/**</exclude>
-                                        <exclude>backup/**</exclude>
-                                    </excludes>
-                                </filter>
-                                <filter>
-                                    <artifact>*:*</artifact>
-                                    <excludes>
-                                        <exclude>META-INF/*.SF</exclude>
-                                        <exclude>META-INF/*.DSA</exclude>
-                                        <exclude>META-INF/*.RSA</exclude>
-                                        <exclude>module-info.class</exclude>
-                                    </excludes>
-                                </filter>
-                            </filters>
-                            <transformers>
-                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>org.jalopesx.chat.ChatApp</mainClass>
-                                </transformer>
-                            </transformers>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <!-- web-server: executable jar target/local-models-web-server.jar -->
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-                <version>${spring-boot.version}</version>
-                <executions>
-                    <execution>
-                        <id>web-server</id>
-                        <goals>
-                            <goal>repackage</goal>
-                        </goals>
-                        <configuration>
-                            <mainClass>org.jalopesx.web.WebServerApplication</mainClass>
-                            <finalName>local-models-web-server</finalName>
-                            <attach>false</attach>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.14.0</version>
+                    <configuration>
+                        <!-- Spring binds request parameters and record properties by their names. -->
+                        <parameters>true</parameters>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.5.3</version>
+                    <configuration>
+                        <systemPropertyVariables>
+                            <!-- Files written by tests go to the build folder, never into src/. -->
+                            <build.directory>${project.build.directory}</build.directory>
+                        </systemPropertyVariables>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>3.4.1</version>
+                    <configuration>
+                        <filesets>
+                            <fileset>
+                                <directory>${image.output}</directory>
+                            </fileset>
+                        </filesets>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <!--
+                        Copies the deployment files of the image into target/<image-name>, writing the image versions
+                        (placeholders @name@; ${...} is left as it is: Helm, shell and PowerShell use it).
+                        A module declares this plugin to use these executions; missing folders are skipped.
+                    -->
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                    <configuration>
+                        <encoding>UTF-8</encoding>
+                        <useDefaultDelimiters>false</useDefaultDelimiters>
+                        <delimiters>
+                            <delimiter>@</delimiter>
+                        </delimiters>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>image-helm</id>
+                            <phase>prepare-package</phase>
+                            <goals>
+                                <goal>copy-resources</goal>
+                            </goals>
+                            <configuration>
+                                <outputDirectory>${image.output}/helm</outputDirectory>
+                                <resources>
+                                    <resource>
+                                        <directory>${project.basedir}/helm</directory>
+                                        <filtering>true</filtering>
+                                        <includes>
+                                            <include>values.yaml</include>
+                                            <include>files/application.yaml</include>
+                                        </includes>
+                                    </resource>
+                                    <resource>
+                                        <directory>${project.basedir}/helm</directory>
+                                        <filtering>false</filtering>
+                                        <excludes>
+                                            <exclude>values.yaml</exclude>
+                                            <exclude>files/application.yaml</exclude>
+                                        </excludes>
+                                    </resource>
+                                </resources>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>image-k8s</id>
+                            <phase>prepare-package</phase>
+                            <goals>
+                                <goal>copy-resources</goal>
+                            </goals>
+                            <configuration>
+                                <outputDirectory>${image.output}/k8s</outputDirectory>
+                                <resources>
+                                    <resource>
+                                        <directory>${project.basedir}/k8s</directory>
+                                        <filtering>true</filtering>
+                                        <includes>
+                                            <include>*.yaml</include>
+                                            <include>*/*.yaml</include>
+                                            <include>files/application.yaml</include>
+                                        </includes>
+                                    </resource>
+                                    <resource>
+                                        <directory>${project.basedir}/k8s</directory>
+                                        <filtering>false</filtering>
+                                        <excludes>
+                                            <exclude>*.yaml</exclude>
+                                            <exclude>*/*.yaml</exclude>
+                                            <exclude>files/application.yaml</exclude>
+                                        </excludes>
+                                    </resource>
+                                </resources>
+                            </configuration>
+                        </execution>
+                        <execution>
+                            <id>image-scripts</id>
+                            <phase>prepare-package</phase>
+                            <goals>
+                                <goal>copy-resources</goal>
+                            </goals>
+                            <configuration>
+                                <outputDirectory>${image.output}</outputDirectory>
+                                <resources>
+                                    <resource>
+                                        <directory>${project.basedir}/bin-external</directory>
+                                        <filtering>true</filtering>
+                                    </resource>
+                                </resources>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>exec-maven-plugin</artifactId>
+                    <version>3.5.1</version>
+                </plugin>
+                <plugin>
+                    <groupId>com.diffplug.spotless</groupId>
+                    <artifactId>spotless-maven-plugin</artifactId>
+                    <version>2.46.1</version>
+                    <configuration>
+                        <java>
+                            <includes>
+                                <include>java/main/**/*.java</include>
+                                <include>java/test/**/*.java</include>
+                            </includes>
+                            <eclipse>
+                                <file>${repo.root}/eclipse-formatter.xml</file>
+                            </eclipse>
+                        </java>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>spotless-check</id>
+                            <phase>validate</phase>
+                            <goals>
+                                <goal>check</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-shade-plugin</artifactId>
+                    <version>3.6.0</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
     </build>
 </project>

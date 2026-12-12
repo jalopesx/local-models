@@ -19,7 +19,7 @@ This plan orders the implementation of the architecture described in `docs/dev/a
 
 - **One feature branch per phase or sub-phase**, named `<short-name>_cc`, created from an up-to-date `main`. Each one is merged through a pull request before dependent work starts.
 - **Tests for every new feature.** The code must compile and **all** tests must pass before a merge is proposed, and `spotless:check` must pass for Java.
-- **Configuration** goes in `.yaml` / `.properties` files. Infrastructure is delivered both as raw manifests (`src/infra/k8s/`) and as a Helm chart (`src/infra/helm/`).
+- **Configuration** goes in `.yaml` / `.properties` files. Infrastructure is delivered both as raw manifests (`src/<image-name>/k8s/`) and as a Helm chart (`src/<image-name>/helm/`).
 - **Documentation:** the Kubernetes deployment manual (`docs/dev/k8s-deployment/`) is updated in every phase that changes the deployment. Manuals are written in `pt-PT` and `en-GB`.
 - **Browser testing** is done only by the `custom-qa-tester`, with its reports in `docs/qa/`.
 - **Before any `mvn clean`**, check that `target/` contains no links.
@@ -81,7 +81,7 @@ Deliverables:
 - **Secrets:** one Kubernetes Secret per database user. Values are not stored in Git; the manual explains how to create them.
 
 Tests:
-- Manifest tests, extending `src/python/test_k8s_manifests.py`.
+- Manifest tests, extending `src/k8s/python/tests/test_k8s_manifests.py`.
 - An integration test against a disposable container:
   - each user can only connect to its own database;
   - `backup` can read all databases and cannot write;
@@ -89,12 +89,12 @@ Tests:
 
 Acceptance: deployed in the cluster; data survives a pod deletion.
 
-Done (branch `vector-db-server_cc`): PostgreSQL 18 + pgvector 1.0.0; integration test `src/python/itest_vector_db.py`; Secrets created by `src/bin/create-vector-db-secrets.ps1`; a `template_vector` template database lets the `restore` user recreate `knowledge` with the `vector` extension (needed in P5d).
+Done (branch `vector-db-server_cc`): PostgreSQL 18 + pgvector 1.0.0; integration test `src/vector-db-server/python/tests/itest_vector_db.py`; Secrets created by `src/vector-db-server/bin-external/create-vector-db-secrets.ps1`; a `template_vector` template database lets the `restore` user recreate `knowledge` with the `vector` extension (needed in P5d).
 
 ### P2 — Offline models: `embedding-server` and `llm-server`
 
 Deliverables:
-- **Model preload:** a script in `src/bin/` that downloads `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder.
+- **Model preload:** a script in `src/<image-name>/bin-external/` that downloads `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder.
 - **`embedding-server`:** Text Embeddings Inference (CPU image), running offline from the cache, exposed as `ClusterIP`.
 - **`llm-server`:** changed to `ClusterIP`, with `HF_HUB_OFFLINE=1`.
 - **Console chat apps:** the documentation explains how to reach the model with `kubectl port-forward`.
@@ -105,7 +105,7 @@ Tests:
 
 Acceptance: both servers start with no internet access; embedding a sentence returns 1024 values.
 
-Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`); the `embedding-server` checked in the cluster with `src/bin/smoke-test-models.ps1`. The embedding-server needs about 12 GiB of RAM.
+Done (branch `offline-models_cc`): images pinned (`vllm/vllm-openai:v0.34.0`, TEI `cpu-1.10.1`); model cache mounted read-only with `HF_HUB_OFFLINE=1`; both servers checked in containers with no network (`docker run --network none`); the `embedding-server` checked in the cluster with `smoke-test-llm-server / smoke-test-embedding-server`. The embedding-server needs about 12 GiB of RAM.
 
 Issue #9 (fixed after P6): the NVIDIA device plugin finds no GPU on Docker Desktop, because its Kubernetes starts every pod with `runc` (also with `"default-runtime": "nvidia"`, which was tried). The `llm-server` now mounts the WSL 2 GPU (`/dev/dxg`, `/usr/lib/wsl`) in a privileged container (decision D27); it loads the model in about 4 minutes and answers with tool calls in the cluster.
 
@@ -127,7 +127,7 @@ Tests:
 
 Acceptance: an administrator can sign in, change the password and create a `user`.
 
-Done (branch `auth-server_cc`): image `auth-server:1.0` (Keycloak 26.6.3 with the realm and the theme baked in); Secrets created by `src/bin/create-auth-server-secrets.ps1`; integration test `src/python/itest_auth_server.py` covers the realm import, the theme and the acceptance flow (sign in with the temporary password, change it, create a user who gets the `user` role); deployed in the cluster with Helm (realm imported once, skipped on restart). Docker Desktop publishes the `LoadBalancer` port 8180 on all interfaces: a Windows Firewall rule (`src/bin/block-published-ports.ps1`, run once as administrator) blocks it from the network (decision D20). Not yet applied on the development PC: issue #11.
+Done (branch `auth-server_cc`): image `auth-server:1.0` (Keycloak 26.6.3 with the realm and the theme baked in); Secrets created by `src/auth-server/bin-external/create-auth-server-secrets.ps1`; integration test `src/auth-server/python/tests/itest_auth_server.py` covers the realm import, the theme and the acceptance flow (sign in with the temporary password, change it, create a user who gets the `user` role); deployed in the cluster with Helm (realm imported once, skipped on restart). Docker Desktop publishes the `LoadBalancer` port 8180 on all interfaces: a Windows Firewall rule (`src/k8s/bin-external/block-published-ports.ps1`, run once as administrator) blocks it from the network (decision D20). Not yet applied on the development PC: issue #11.
 
 ### P4 — `mcp-server` rewrite
 
@@ -169,14 +169,14 @@ Tests (Python `unittest`):
 
 Acceptance: from an MCP client, an administrator token can upload a document and `search_knowledge` finds it. A `user` token cannot upload. Every call appears in the audit log.
 
-Done (one branch, `mcp-server_cc`, for P4a, P4b and P4c): package `src/python/mcp-server/mcp_server/`, image `mcp-server:2.0` (Python 3.12, Tesseract `por+eng`), ConfigMap `mcp-server-config`. Unit tests `src/python/test_mcp_*.py` (fakes for the database and the embedding-server). Integration test `src/python/itest_mcp_server.py`: real database and auth-server, users signed in with the authorisation code flow of the web-server client; covers the acceptance above, OCR, search by theme, a document in error, audit and housekeeping. In the cluster: keys read from the auth-server, a document embedded by the real `bge-m3` and found by search. Changes from the plan: the housekeeping runs at a fixed daily time (`housekeeping.daily-at`) instead of a cron expression; the number of pages read per message is a `web-server` setting, because only the `web-server` sees the messages.
+Done (one branch, `mcp-server_cc`, for P4a, P4b and P4c): package `src/mcp-server/python/mcp_server/`, image `mcp-server:2.0` (Python 3.12, Tesseract `por+eng`), ConfigMap `mcp-server-config`. Unit tests `src/mcp-server/python/tests/test_mcp_*.py` (fakes for the database and the embedding-server). Integration test `src/mcp-server/python/tests/itest_mcp_server.py`: real database and auth-server, users signed in with the authorisation code flow of the web-server client; covers the acceptance above, OCR, search by theme, a document in error, audit and housekeeping. In the cluster: keys read from the auth-server, a document embedded by the real `bge-m3` and found by search. Changes from the plan: the housekeeping runs at a fixed daily time (`housekeeping.daily-at`) instead of a cron expression; the number of pages read per message is a `web-server` setting, because only the `web-server` sees the messages.
 
 ### P5 — `web-server` back end
 
-Spring Boot in the single Maven module (`src/java/org/jalopesx/web/…`), packaged as its own jar next to the console chat jar.
+Spring Boot in the single Maven module (`src/web-server/java/main/org/jalopesx/web/…`), packaged as its own jar next to the console chat jar.
 
 **P5a — Core** (`web-core_cc`):
-- **Tests:** the existing Java tests move from JUnit 4 to JUnit 5 (Jupiter), in `pom.xml` and in `src/test/java`.
+- **Tests:** the existing Java tests move from JUnit 4 to JUnit 5 (Jupiter), in `pom.xml` and in `src/web-server/java/test`.
 - **Build:** Maven configuration for Spring Boot.
 - **Configuration and data:** `application.yaml`, `webapp` datasource with Flyway (`conversations`, `messages`, `message_sources`, `audit_log`, `backups`, `restores`).
 - **Security:** OIDC login against Keycloak, session kept on the server (Backend-for-Frontend), CSRF protection, role mapping.
@@ -208,16 +208,16 @@ Tests (JUnit 5):
 
 Acceptance: through the REST API, a user can have a full chat with knowledge search, a confirmed `write_file` and a blocked address that the user did not write.
 
-Done (one branch, `web-server_cc`, instead of the four sub-branches): Spring Boot 4.2.0 in the single Maven module (`org.jalopesx.web`, executable jar `target/local-models-web-server.jar`, image `web-server:1.0`); Java tests moved to JUnit 5. Changes from the plan:
+Done (one branch, `web-server_cc`, instead of the four sub-branches): Spring Boot 4.2.0 in the single Maven module (`org.jalopesx.web`, executable jar `target/web-server/web-server.jar`, image `web-server:1.0`); Java tests moved to JUnit 5. Changes from the plan:
 - **No MCP Java SDK and no JPA:** a small JSON-RPC client and `JdbcClient` (architecture D22).
 - **API paths:** backups under `/api/admin/backups`, the knowledge proxy under `/api/knowledge/**`.
-- **Integration tests:** the `webapp` database tests use Testcontainers (PostgreSQL, skipped without Docker); the Keycloak part is covered by `src/python/itest_web_server.py`, which starts the whole stack with a scripted fake model and runs the acceptance through the REST API only. The backup and restore scripts are tested against a real vector-db-server by `src/python/itest_backup_jobs.py`.
+- **Integration tests:** the `webapp` database tests use Testcontainers (PostgreSQL, skipped without Docker); the Keycloak part is covered by `src/web-server/python/tests/itest_web_server.py`, which starts the whole stack with a scripted fake model and runs the acceptance through the REST API only. The backup and restore scripts are tested against a real vector-db-server by `src/web-server/python/tests/itest_backup_jobs.py`.
 - **Restore:** maintenance mode starts before the safety backup (architecture D24); Jobs are created with `fieldValidation=Ignore` (D23).
 - **In the cluster:** installed with Helm; the backup Job was run with the `web-server` service account and wrote the three dumps to `C:\work\local-models-backups`; a restore was not run in the cluster (it replaces all data) but is covered by the tests. The chat answers "model not available" until the `llm-server` runs in Kubernetes (issue #9).
 
 ### P6 — `web-server` front end
 
-React (Vite) in `src/web-ui/`, built by Maven with the Node.js installed on the PC (the build does not download Node.js) and packaged in the `web-server` jar. Styles in reusable CSS files based on the prototype tokens. Language `en-GB`.
+React (Vite) in `src/web-server/node/`, built by Maven with the Node.js installed on the PC (the build does not download Node.js) and packaged in the `web-server` jar. Styles in reusable CSS files based on the prototype tokens. Language `en-GB`.
 
 Deliverables — the screens of the selected design:
 - **Chat:**

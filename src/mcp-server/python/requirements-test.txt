@@ -1,0 +1,2 @@
+# Test dependencies of the Python tests of every image folder (src/<image-name>/python/tests).
+-r requirements.txt

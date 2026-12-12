@@ -1,0 +1,6 @@
+# Build context: src/mcp-server. Only the application, its requirements and its configuration are sent.
+*
+!python/requirements.txt
+!python/mcp_server/
+!config/config.yaml
+**/__pycache__

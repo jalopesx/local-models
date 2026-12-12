@@ -1,0 +1,4 @@
+embedding-server is running inside the cluster at:
+  http://{{ include "embedding-server.name" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+
+Smoke test from your PC: target\embedding-server\smoke-test-embedding-server.ps1 (startup-embedding-server.ps1 runs it)

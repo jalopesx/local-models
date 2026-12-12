@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: lts/*
           cache: npm
-          cache-dependency-path: src/web-ui/package-lock.json
+          cache-dependency-path: src/web-server/node/package-lock.json
 
       - name: Verify Java project and front end
         run: mvn --batch-mode --no-transfer-progress verify
@@ -52,7 +52,7 @@ jobs:
         with:
           python-version: "3.10"
           cache: pip
-          cache-dependency-path: src/python/requirements-test.txt
+          cache-dependency-path: src/*/python/requirements*.txt
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -61,10 +61,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends tesseract-ocr tesseract-ocr-por tesseract-ocr-eng
 
       - name: Install test dependencies
-        run: python -m pip install --requirement src/python/requirements-test.txt
+        run: python -m pip install --requirement src/mcp-server/python/requirements-test.txt
 
-      - name: Run Python tests
-        run: python -m unittest discover -s src/python -v
+      - name: Run Python unit tests (src/<image-name>/python/tests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tests in src/*/python/tests; do
+            if compgen -G "$tests/test_*.py" > /dev/null; then
+              echo "::group::$tests"
+              python -m unittest discover -s "$tests" -t "$tests" -v
+              echo "::endgroup::"
+            fi
+          done
 
   infrastructure:
     name: Kubernetes and Helm validation
@@ -80,11 +89,26 @@ jobs:
       - name: Set up kubectl
         uses: azure/setup-kubectl@v4
 
+      - name: Set up JDK 26
+        uses: actions/setup-java@v4
+        with:
+          distribution: oracle
+          java-version: "26"
+          cache: maven
+
+      - name: Assemble target/<image-name> (image versions written into the charts and manifests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn --batch-mode --no-transfer-progress package -pl src/k8s,src/vector-db-server,src/auth-server,src/embedding-server,src/llm-server,src/mcp-server -am
+          # The web-server chart and manifests only (no jar, no front end).
+          mvn --batch-mode --no-transfer-progress resources:copy-resources@image-helm resources:copy-resources@image-k8s -pl src/web-server
+
       - name: Lint Helm charts
         shell: bash
         run: |
           set -euo pipefail
-          for chart in src/infra/helm/*; do
+          for chart in target/*/helm; do
             if [[ -f "$chart/Chart.yaml" ]]; then
               helm lint "$chart"
             fi
@@ -95,15 +119,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/ci-manifests
-          for chart in src/infra/helm/*; do
+          for chart in target/*/helm; do
             if [[ -f "$chart/Chart.yaml" ]]; then
-              name="$(basename "$chart")"
+              name="$(basename "$(dirname "$chart")")"
               helm template "$name" "$chart" > "target/ci-manifests/helm-$name.yaml"
             fi
           done
-          for overlay in src/infra/k8s/*; do
+          for overlay in target/*/k8s target/k8s/k8s/*; do
             if [[ -f "$overlay/kustomization.yaml" ]]; then
-              name="$(basename "$overlay")"
+              name="$(basename "$(dirname "$overlay")")-$(basename "$overlay")"
               kubectl kustomize "$overlay" > "target/ci-manifests/kustomize-$name.yaml"
             fi
           done
@@ -125,23 +149,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Build MCP server image
-        run: >-
-          docker build
-          --build-context mcp-src=src/python/mcp-server
-          --file src/infra/docker/mcp-server/Dockerfile
-          --tag local-models/mcp-server:${{ github.sha }}
-          src/infra/docker
-
-      - name: Build auth-server image
-        run: >-
-          docker build
-          --build-context auth-config=config/auth-server
-          --build-context logos=docs/logos
-          --file src/infra/docker/auth-server/Dockerfile
-          --tag local-models/auth-server:${{ github.sha }}
-          src/infra/docker
-
       - name: Set up JDK 26
         uses: actions/setup-java@v4
         with:
@@ -154,18 +161,13 @@ jobs:
         with:
           node-version: lts/*
           cache: npm
-          cache-dependency-path: src/web-ui/package-lock.json
+          cache-dependency-path: src/web-server/node/package-lock.json
 
-      - name: Package web-server jar
-        run: mvn --batch-mode --no-transfer-progress package -DskipTests
+      - name: Build the mcp-server, auth-server and web-server images (mvn -Pimage, as build-<image-name>.sh does)
+        run: mvn --batch-mode --no-transfer-progress -Pimage package -DskipTests -pl src/mcp-server,src/auth-server,src/web-server -am
 
-      - name: Build web-server image
-        run: >-
-          docker build
-          --build-context web-jar=target
-          --file src/infra/docker/web-server/Dockerfile
-          --tag local-models/web-server:${{ github.sha }}
-          src/infra/docker
+      - name: Show the image locations
+        run: cat target/mcp-server/mcp-server-location.md target/auth-server/auth-server-location.md target/web-server/web-server-location.md
 
   ci-gate:
     name: CI gate

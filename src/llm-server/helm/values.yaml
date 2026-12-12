@@ -1,0 +1,58 @@
+image:
+  repository: "@llm-server.image.repository@"
+  tag: "@llm-server.image.tag@"
+  pullPolicy: IfNotPresent
+
+model: Qwen/Qwen3-14B-AWQ
+
+containerPort: 8000
+
+# Same flags as src/llm-server/bin-external/run-Qwen3-14B-AWQ.ps1
+vllmArgs:
+  - --max-model-len=8192
+  - --max-num-seqs=1
+  - --gpu-memory-utilization=0.80
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser=hermes
+  - --reasoning-parser=deepseek_r1
+
+service:
+  # Internal only: http://llm-server.<namespace>.svc.cluster.local:8000/v1
+  # From the PC: kubectl -n local-models port-forward svc/llm-server 8987:8000
+  type: ClusterIP
+  port: 8000
+
+mcpServer:
+  # ClusterIP service of the mcp-server chart
+  url: http://mcp-server.local-models.svc.cluster.local:5000
+
+huggingface:
+  cache:
+    # Windows %USERPROFILE%\.cache\huggingface as seen by Docker Desktop, filled by
+    # src/llm-server/bin-external/preload-llm-server.ps1. Mounted read-only; the server runs offline (HF_HUB_OFFLINE=1).
+    hostPath: /run/desktop/mnt/host/c/Users/jalop/.cache/huggingface
+    mountPath: /root/.cache/huggingface
+
+# Replaces docker's --ipc=host
+shmSize: 4Gi
+
+gpu:
+  # wsl: Docker Desktop on Windows (WSL 2). Kubernetes starts pods with runc, so the NVIDIA device plugin
+  #      finds no GPU (issue #9); the pod mounts the WSL GPU device and driver libraries from the node and
+  #      runs privileged (decision D27).
+  # devicePlugin: a cluster with the NVIDIA device plugin; asks for nvidia.com/gpu, not privileged.
+  mode: wsl
+  count: 1
+  wsl:
+    device: /dev/dxg
+    libraries: /usr/lib/wsl
+
+# Loading the preloaded model: startup probe allows periodSeconds * failureThreshold (10 minutes)
+startupProbe:
+  periodSeconds: 10
+  failureThreshold: 60
+
+extraEnv: []
+
+resources: {}

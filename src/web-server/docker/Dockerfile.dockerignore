@@ -1,0 +1,3 @@
+# Build context: target/web-server. Only the executable jar is sent.
+*
+!web-server.jar

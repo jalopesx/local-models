@@ -1,0 +1,31 @@
+image:
+  repository: "@vector-db-server.image.repository@"
+  tag: "@vector-db-server.image.tag@"
+  pullPolicy: IfNotPresent
+
+service:
+  # Internal only: vector-db-server.<namespace>.svc.cluster.local:5432
+  type: ClusterIP
+  port: 5432
+
+persistence:
+  # Docker Desktop default storage class ("hostpath") when empty.
+  storageClassName: ""
+  size: 10Gi
+
+# One Secret per database user, key "password", created before installing the chart
+# (src/vector-db-server/bin-external/create-vector-db-secrets.ps1). Read only on the first start (empty volume).
+secrets:
+  postgres: vector-db-postgres
+  mcp: vector-db-mcp
+  webapp: vector-db-webapp
+  keycloak: vector-db-keycloak
+  backup: vector-db-backup
+  restore: vector-db-restore
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 2Gi

@@ -6,16 +6,30 @@ This repository stores a closed architecture of a LLM running local without expo
 
 ## Repository Organization
 
-- Java Code: Java code in `src/java/`
-- Scripts Code: `src/bin/`
-- Python Code: `src/python/`
-- Config: `config/`
+- The source code is organised **by image**: one folder `src/<image-name>/` per image (`vector-db-server`, `auth-server`, `embedding-server`, `llm-server`, `mcp-server`, `web-server`), with these sub-folders (only the ones that have content):
+    - `src/<image-name>/docker/` - Dockerfile (and `Dockerfile.dockerignore`). An image used as it is (external image) has no Dockerfile: the folder holds an `external-image-en-GB.md` saying which image and tag are used, for reference
+    - `src/<image-name>/helm/` - Helm chart
+    - `src/<image-name>/k8s/` - raw Kubernetes manifests (kustomize)
+    - `src/<image-name>/config/` - configuration files of the image
+    - `src/<image-name>/java/main/` - Java code
+    - `src/<image-name>/java/test/` - Java tests (JUnit 5)
+    - `src/<image-name>/java/resources` - Java resources (`java/test-resources` for test resources)
+    - `src/<image-name>/python/` - Python code; Python tests in `src/<image-name>/python/tests/`
+    - `src/<image-name>/node/` - Node.js / React code
+    - `src/<image-name>/bin-internal/` - scripts that run inside the image
+    - `src/<image-name>/bin-external/` - scripts that run outside the image / cluster (deploy, startup, Secrets, preload, smoke tests)
+    - `src/<image-name>/pom.xml` - the Maven module of the image
+    - `src/<image-name>/build-<image-name>.ps1` and `build-<image-name>.sh` - build of that image
+- Every image used by the system has its own folder, including the external ones (PostgreSQL + pgvector in `vector-db-server`, vLLM in `llm-server`, Text Embeddings Inference in `embedding-server`; Keycloak is the base of `auth-server`).
+- Cross-cutting Kubernetes objects (namespace, `deploy-all` / `startup-all`, firewall script, tests of all manifests and charts): `src/k8s/`, with the same sub-folders.
+- Console chat apps (Java and Python, run on the PC, not an image): `src/chat-apps/`, with the same sub-folders.
 - Documentation folder in `docs/`
 - DEV documentation folder in `docs/dev/`
 - Manuals documentation folder in `docs/manuals/`
 - QA documentation folder in `docs/qa/`
 - Code Reviews documentation folder in `docs/dev/code-reviews/`.
-- Build outputs: `target/`
+- Build outputs: `target/<image-name>/` - everything the build produces for an image: jars, the Helm chart and manifests (with the image versions written in), the external scripts, including `deploy-<image-name>.ps1`, `deploy-<image-name>.sh`, `startup-<image-name>.ps1`, `startup-<image-name>.sh`, and `<image-name>-location.md` (where the image is in Docker Desktop, with its name and upload date). Images are not saved to disk. Maven's own work files: `target/<image-name>/build/`. `target/deploy-all.*` and `target/startup-all.*` deploy and start every image in order.
+- Documentation of each image: `docs/dev/<image-name>/<image-name>-en-GB.md` (purpose; content and structure; network: internal and external ports and who it talks to; build; deploy; startup; error fix; FAQ). Keep it updated with every change of the image.
 - Skills to be used by agents: `.agents/skills`
 - Tools directory: `tools/`
 - Temporary worktrees (when required), are to be created in: `.worktrees`
@@ -23,6 +37,9 @@ This repository stores a closed architecture of a LLM running local without expo
 ## Build, Test & Run
 
 - Requires JDK 26 and Maven 3.9+. 
+- Maven multi-module project: the root `pom.xml` is the parent (plugin versions and the **image versions**, the only place where they are set); each `src/<image-name>/pom.xml` is a module. Files in `src/` use placeholders (`@web-server.image@`) that the build fills in the copies in `target/<image-name>`.
+- **Build** is done through Maven: `src/<image-name>/build-<image-name>.ps1` / `.sh` runs `mvn -pl src/<image-name> -am -Pimage package` (builds or pulls the image into Docker Desktop). `mvn verify` from the root compiles, tests and assembles every `target/<image-name>` without Docker.
+- **Deploy and startup** are not part of the Maven build: they are the independent scripts `target/<image-name>/deploy-<image-name>.*` and `startup-<image-name>.*` (sources in `src/<image-name>/bin-external/`). Deploy from `target/`, never from `src/`.
 - Tests use JUnit 5 (JUnit Jupiter), for all Java code.
 - Node.js (LTS) must be preinstalled on the PC: the Maven build uses it to build the React front end and never downloads it.
 - The PDF export of the documentation is done by a Java library inside the Maven build (no external tools such as Pandoc or LaTeX).
@@ -51,7 +68,7 @@ This repository stores a closed architecture of a LLM running local without expo
 - get and set members use standard conventions. a private/protected field named `_name` will have a getter named `getName` and a setter `setName` 
 - Java standard conventions exceptions: serialVersionUID and other specific fields names that are pre-defined by default / best practicies
 - All coding should be in `English`, Messages to the logs also in `English`, front end language should be in `English`
-- html and javascript snippets should be kept when possible outside the java code and stored on `src\main\resources`
+- html and javascript snippets should be kept when possible outside the java code and stored on `src/<image-name>/java/resources`
 
 ## Front End Code Generation
 
@@ -190,7 +207,7 @@ This repository stores a closed architecture of a LLM running local without expo
 - Kubernetes `NetworkPolicy` manifests describe the allowed communication paths and are kept in the repository (raw manifests and Helm), but they are **not enforced** on the development PC: Docker Desktop Kubernetes has no network plugin that supports them, and Calico cannot run on it (spike S1). They take effect when the system is deployed on a cluster with a policy-capable network plugin. Security must therefore not depend on them: every component authenticates its callers, internal services are `ClusterIP` only, and only the `mcp-server` needs the internet (reading the web pages given by the user).
 - Model files (LLM and embeddings) are preloaded on the host volume; the `llm-server` and the `embedding-server` run offline and never access the internet.
 - The `llm-server` is a `ClusterIP` service: only reachable inside the cluster (`kubectl port-forward` for the console chat apps).
-- All Java code (console chat apps and `web-server`) is kept in a single Maven module.
+- One Maven module per image folder (`src/<image-name>/pom.xml`), under the parent `pom.xml` in the repository root.
 - The full architecture is described in `docs/dev/architecture/architecture-en-GB.md`; keep it updated.
 - 1 MCP Server - Implementing all the actions that may be executed by the LLM
 - 1 LLM Server - The LLM. Currently: Qwen3-14B-AWQ 
