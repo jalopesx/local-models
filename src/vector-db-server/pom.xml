@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>vector-db-server</image.name>
+        <image.ref>${vector-db-server.image}</image.ref>
     </properties>
 
     <build>

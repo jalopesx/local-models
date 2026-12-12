@@ -35,6 +35,8 @@
         <!-- Deliverables of the module: each module sets image.name (this parent writes nothing there). -->
         <image.name>local-models-parent</image.name>
         <image.output>${repo.root}/target/${image.name}</image.output>
+        <!-- The image of the module (set by each image module), used in its location file. -->
+        <image.ref>${image.name}</image.ref>
         <!-- Jackson 2 for the console chat app; the web-server uses Jackson 3 from Spring Boot. -->
         <jackson.version>2.19.2</jackson.version>
         <!-- Versions validated in spike S2 (docs/dev/spikes). -->
@@ -71,7 +73,7 @@
             Written to target/<image-name>/<image-name>-location.md by "docker image inspect" (profile "image").
             One line on purpose: {{println}} ends each line, so no quotes or new lines reach the command line.
         -->
-        <image.location.template># {{index .RepoTags 0}}: image location{{println}}{{println}}The image is not saved to disk: it is kept in the local image store of the Docker engine used by the build (Docker Desktop on the development PC).{{println}}{{println}}- Name: {{join .RepoTags `, `}}{{println}}- Image ID: {{.Id}}{{println}}- Uploaded to Docker Desktop: {{.Metadata.LastTagTime}}{{println}}- Image created: {{.Created}}{{println}}- Platform: {{.Os}}/{{.Architecture}}{{println}}- Size: {{.Size}} bytes{{println}}</image.location.template>
+        <image.location.template># ${image.ref}: image location{{println}}{{println}}The image is not saved to disk: it is kept in the local image store of the Docker engine used by the build (Docker Desktop on the development PC).{{println}}{{println}}- Name: {{join .RepoTags `, `}}{{println}}- Image ID: {{.Id}}{{println}}- Uploaded to Docker Desktop: {{.Metadata.LastTagTime}}{{println}}- Image created: {{.Created}}{{println}}- Platform: {{.Os}}/{{.Architecture}}{{println}}- Size: {{.Size}} bytes{{println}}</image.location.template>
 
         <skipTests>false</skipTests>
     </properties>

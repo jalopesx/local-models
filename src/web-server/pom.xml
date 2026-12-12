@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>web-server</image.name>
+        <image.ref>${web-server.image}</image.ref>
         <!-- Front end (node/): built with the Node.js and npm installed on the PC (never downloaded by the build).
              -Dweb-ui.skip=true leaves it out. -->
         <web-ui.skip>false</web-ui.skip>

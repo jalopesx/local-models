@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>llm-server</image.name>
+        <image.ref>${llm-server.image}</image.ref>
     </properties>
 
     <build>

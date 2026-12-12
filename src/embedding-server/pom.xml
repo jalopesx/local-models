@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>embedding-server</image.name>
+        <image.ref>${embedding-server.image}</image.ref>
     </properties>
 
     <build>

@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>mcp-server</image.name>
+        <image.ref>${mcp-server.image}</image.ref>
     </properties>
 
     <build>

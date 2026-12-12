@@ -16,6 +16,7 @@
 
     <properties>
         <image.name>auth-server</image.name>
+        <image.ref>${auth-server.image}</image.ref>
     </properties>
 
     <build>
