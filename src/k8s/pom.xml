@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Cluster-wide Kubernetes objects (namespace) and the scripts that deploy and start every image (docs/dev/k8s/k8s-en-GB.md) -->
+    <parent>
+        <groupId>org.jalopesx</groupId>
+        <artifactId>local-models</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>k8s</artifactId>
+    <packaging>pom</packaging>
+
+    <properties>
+        <image.name>k8s</image.name>
+    </properties>
+
+    <build>
+        <directory>${image.output}/build</directory>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <!-- k8s/ and bin-external/ into target/k8s; deploy-all and startup-all into target/ -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>image-scripts</id>
+                        <configuration>
+                            <resources combine.self="override">
+                                <resource>
+                                    <directory>${project.basedir}/bin-external</directory>
+                                    <filtering>true</filtering>
+                                    <excludes>
+                                        <exclude>*-all.*</exclude>
+                                    </excludes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>all-scripts</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${repo.root}/target</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/bin-external</directory>
+                                    <filtering>true</filtering>
+                                    <includes>
+                                        <include>*-all.*</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

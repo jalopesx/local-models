@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- LLM server: vLLM serving Qwen3-14B-AWQ, external image (docs/dev/llm-server/llm-server-en-GB.md) -->
+    <parent>
+        <groupId>org.jalopesx</groupId>
+        <artifactId>local-models</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>llm-server</artifactId>
+    <packaging>pom</packaging>
+
+    <properties>
+        <image.name>llm-server</image.name>
+    </properties>
+
+    <build>
+        <directory>${image.output}/build</directory>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <!-- helm/, k8s/ and bin-external/ into target/llm-server -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <!-- -Pimage: pulls the external image into Docker Desktop and records where it is -->
+            <id>image</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <configuration>
+                            <executable>docker</executable>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>image-pull</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>pull</argument>
+                                        <argument>${llm-server.image}</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>image-location</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <outputFile>${image.output}/llm-server-location.md</outputFile>
+                                    <arguments>
+                                        <argument>image</argument>
+                                        <argument>inspect</argument>
+                                        <argument>--format</argument>
+                                        <argument>${image.location.template}</argument>
+                                        <argument>${llm-server.image}</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

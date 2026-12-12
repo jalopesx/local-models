@@ -34,5 +34,5 @@ __pycache__/
 tools/spikes/**/spike.env
 tools/spikes/**/target/
 
-# Front end (src/web-ui): dependencies installed by npm
-src/web-ui/node_modules/
+# Front end (src/web-server/node): dependencies installed by npm
+src/web-server/node/node_modules/

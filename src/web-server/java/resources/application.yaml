@@ -1,0 +1,83 @@
+# web-server configuration. In Kubernetes, values are overridden by environment variables
+# (ConfigMap web-server-config) and secrets come from Secrets (never written here).
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: LMSESSION
+        http-only: true
+        same-site: lax
+
+spring:
+  application:
+    name: web-server
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://vector-db-server.local-models.svc.cluster.local:5432/webapp
+    username: webapp
+    password: ${WEBAPP_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    locations: classpath:db/migration/webapp
+  servlet:
+    multipart:
+      # Uploads are streamed to the mcp-server as they come (KnowledgeProxyController), never parsed here.
+      enabled: false
+  mvc:
+    async:
+      request-timeout: 15m
+
+local-models:
+  oidc:
+    # Address of the auth-server in the browser: login pages and token issuer.
+    browser-url: http://localhost:8180/realms/local-models
+    # Address of the auth-server inside the cluster: token, keys and user info.
+    internal-url: http://auth-server.local-models.svc.cluster.local:8180/realms/local-models
+    client-id: web-server
+    client-secret: ${WEB_SERVER_CLIENT_SECRET:}
+  llm:
+    url: http://llm-server.local-models.svc.cluster.local:8000/v1
+    model: Qwen/Qwen3-14B-AWQ
+    temperature: 0.3
+    timeout-seconds: 300
+    enable-thinking: false
+  mcp:
+    url: http://mcp-server.local-models.svc.cluster.local:5000
+    max-tool-rounds: 5
+  chat:
+    confirmation-timeout-minutes: 10
+    # Earlier messages of the conversation sent to the model (tokens, about 4 characters each).
+    history-token-budget: 2500
+    max-message-chars: 8000
+  read-url:
+    max-pages-per-message: 3
+  knowledge:
+    # Largest request forwarded to the mcp-server (the upload limit itself is checked by the mcp-server).
+    max-request-bytes: 23068672
+  ui:
+    # Largest document upload shown in the upload area: keep it equal to upload.max-size-mb of the mcp-server, which checks it.
+    max-upload-mb: 20
+    # User management for administrators (Keycloak realm administration console), opened in a new tab.
+    users-console-url: http://localhost:8180/admin/local-models/console/
+  housekeeping:
+    conversation-retention-days: 30
+    audit-retention-days: 30
+    cron: "0 0 3 * * *"
+  backup:
+    # Folder of the backups inside the web-server pod (the same host folder is mounted in the Jobs).
+    folder: /backups
+    host-folder: /run/desktop/mnt/host/c/work/local-models-backups
+    namespace: local-models
+    database-image: "@vector-db-server.image@"
+    database-host: vector-db-server.local-models.svc.cluster.local
+    job-timeout-minutes: 30
+    restart-deployments: auth-server,mcp-server
+
+logging:
+  level:
+    root: INFO

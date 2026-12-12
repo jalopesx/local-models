@@ -106,7 +106,7 @@ Allowed communication paths (described by the network policies of section 9.3):
 
 ### 5.1 `web-server`
 
-**Back end** — Java (JDK 26), Spring Boot, built with Maven in the project's single Maven module. Main modules:
+**Back end** — Java (JDK 26), Spring Boot, built with Maven in its own module of the multi-module project (`src/web-server/pom.xml`). Main modules:
 
 | Module | Responsibility |
 |---|---|
@@ -127,7 +127,7 @@ Allowed communication paths (described by the network policies of section 9.3):
 - Backups: create, list (status and size), download and restore backups (`administrator`)
 - Overview of the system and the audit log (`administrator`); the maintenance page shown to every user while a restore runs
 
-Implementation (phase P6), in `src/web-ui/`:
+Implementation (phase P6), in `src/web-server/node/`:
 
 - **Dependencies:** React only at run time (no router, UI or state library); Vite to build, Vitest, Testing Library and axe-core to test. A small router (`src/lib/router.js`) maps the browser paths `/chat/{id}`, `/knowledge/{id}`, `/admin/...`; the `web-server` forwards these paths to `index.html` (`SpaController`), so a reload or a bookmark opens the same screen.
 - **Styles:** `src/styles/tokens.css` holds every colour, font and size of the style guide as CSS variables; `base.css` (buttons, badges, fields, tables, dialogs, focus ring), `layout.css` (rail, list, content, context panel, breakpoints), `chat.css` and `admin.css` use only these variables (checked by a test). No inline `<style>` and no scripts from other origins, so the Content-Security-Policy stays `default-src 'self'`.
@@ -191,7 +191,7 @@ The tool result marks the page text as **untrusted external content** (section 9
 vLLM (`vllm/vllm-openai:v0.34.0`) serving `Qwen/Qwen3-14B-AWQ` with `--enable-auto-tool-choice --tool-call-parser=hermes`. vLLM returns tool calls but does not execute them; the `web-server` executes them (section 6.2). Changes from today:
 
 - **Service type `ClusterIP`.** Only reachable inside the cluster. The console chat apps reach it with `kubectl -n local-models port-forward svc/llm-server 8987:8000`.
-- **Offline.** The model files are preloaded on the host cache volume by `src/bin/preload-models.ps1`, mounted read-only, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
+- **Offline.** The model files are preloaded on the host cache volume by `target/llm-server/preload-llm-server.ps1 and target/embedding-server/preload-embedding-server.ps1`, mounted read-only, and the container runs with `HF_HUB_OFFLINE=1`; it never contacts Hugging Face.
 - **GPU on Docker Desktop.** Docker Desktop's Kubernetes (kubeadm with cri-dockerd) starts every pod with `runc`, without Docker's GPU device requests, so the NVIDIA device plugin finds no GPU and neither a `RuntimeClass` nor `"default-runtime": "nvidia"` changes that (issue #9). The pod mounts the GPU of WSL 2 from the node instead: the device `/dev/dxg` and the driver libraries `/usr/lib/wsl` (added to `LD_LIBRARY_PATH`), in a **privileged** container, because the device is not allowed for unprivileged containers (decision D27). On a cluster with the NVIDIA device plugin the Helm chart asks for `nvidia.com/gpu` instead (`gpu.mode=devicePlugin`), without privileges.
 
 Context window: `--max-model-len=8192` (unchanged for now). With the system prompt, conversation history and retrieved chunks this is tight, so the `web-server` keeps only the most recent turns that fit a configurable token budget, and `search_knowledge` returns at most `top_k` chunks (default 5).
@@ -202,7 +202,7 @@ Hugging Face **Text Embeddings Inference** (CPU image `cpu-1.10.1`, ONNX backend
 
 ### 5.5 `vector-db-server`
 
-PostgreSQL 18 with the pgvector extension (`pgvector/pgvector:1.0.0-pg18-trixie` image), deployed as a **StatefulSet** with a persistent volume claim (10 Gi). On the first start (empty volume) the init script `config/vector-db-server/initdb/10-databases.sh` creates the databases and users:
+PostgreSQL 18 with the pgvector extension (`pgvector/pgvector:1.0.0-pg18-trixie` image), deployed as a **StatefulSet** with a persistent volume claim (10 Gi). On the first start (empty volume) the init script `src/vector-db-server/config/initdb/10-databases.sh` creates the databases and users:
 
 | Database / user | Access | Used by |
 |---|---|---|
@@ -212,13 +212,13 @@ PostgreSQL 18 with the pgvector extension (`pgvector/pgvector:1.0.0-pg18-trixie`
 | all / `backup` | read only (`pg_read_all_data`) | backup Job |
 | all / `restore` | can drop and recreate the three databases (`CREATEDB`, member of the three owner roles) | restore Job |
 
-Each user can only connect to its own database (`config/vector-db-server/pg_hba.conf` and `REVOKE ALL … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. The `postgres` superuser has no network access (local socket only). The `restore` password is in a separate Secret, mounted only in the restore Job. Passwords come from one Kubernetes Secret per user (`vector-db-<user>`). `ClusterIP` only.
+Each user can only connect to its own database (`src/vector-db-server/config/pg_hba.conf` and `REVOKE ALL … FROM PUBLIC`); the `backup` user can connect to all three but cannot change data. The `postgres` superuser has no network access (local socket only). The `restore` password is in a separate Secret, mounted only in the restore Job. Passwords come from one Kubernetes Secret per user (`vector-db-<user>`). `ClusterIP` only.
 
 pgvector is not a *trusted* extension: only a superuser can create it. The init script therefore creates a template database `template_vector` with the extension, and `knowledge` is created from it. A restore (run by the non-superuser `restore` user) drops `knowledge` and recreates it with `TEMPLATE template_vector` before loading the dump (the dump's `CREATE EXTENSION IF NOT EXISTS vector` then does nothing).
 
 ### 5.6 `auth-server`
 
-Keycloak 26.6.3, using the `keycloak` database. The `auth-server` image (`src/infra/docker/auth-server/`) adds the BrainPlay login theme and the realm file `config/auth-server/realm-local-models.json` to the official image; the realm is imported on the first start only (an existing realm is never overwritten). It contains:
+Keycloak 26.6.3, using the `keycloak` database. The `auth-server` image (`src/auth-server/docker/`) adds the BrainPlay login theme and the realm file `src/auth-server/config/realm-local-models.json` to the official image; the realm is imported on the first start only (an existing realm is never overwritten). It contains:
 
 - Realm roles `user` and `administrator` (`administrator` is a composite that includes `user`).
 - Client `web-server` (confidential, authorisation code + PKCE, redirect URI of the `web-server`).
@@ -359,7 +359,7 @@ sequenceDiagram
     B->>W: GET /api/admin/backups (list with status)
 ```
 
-- The `web-server` service account has a Kubernetes `Role` that only allows: creating, reading and deleting Jobs in the `local-models` namespace, reading their pods' logs, and restarting (patching) the `auth-server` and `mcp-server` Deployments by name. The Job templates are fixed in the `web-server` code (`KubernetesJobsClient`, scripts `src/main/resources/backup/backup.sh` and `restore.sh`); a backup request carries no parameters and a restore request only carries the id of an existing backup, so the user cannot change what the Job runs.
+- The `web-server` service account has a Kubernetes `Role` that only allows: creating, reading and deleting Jobs in the `local-models` namespace, reading their pods' logs, and restarting (patching) the `auth-server` and `mcp-server` Deployments by name. The Job templates are fixed in the `web-server` code (`KubernetesJobsClient`, scripts `src/web-server/java/resources/backup/backup.sh` and `restore.sh`); a backup request carries no parameters and a restore request only carries the id of an existing backup, so the user cannot change what the Job runs.
 - The backup Job uses the read-only `backup` database user and writes the dumps (custom format, compressed) to a host folder mounted as a volume (default `C:\work\local-models-backups`).
 - Only one backup or restore can run at a time.
 - **Download:** the backup folder is mounted read-only in the `web-server`. An administrator can download a completed backup as one `.zip` file, streamed by the `web-server` (never fully loaded in memory). Every download is audit-logged.
@@ -457,7 +457,7 @@ Secrets: database passwords (one Secret for the `restore` user, mounted only in 
 
 The `llm-server` is the only privileged container (decision D27): a privileged container has full access to the node (the Docker Desktop VM). The risk is accepted because the `llm-server` runs a pinned image from the preloaded files only, never reaches the internet (`HF_HUB_OFFLINE=1`), receives only requests from the `web-server` inside the cluster and executes no tools itself.
 
-Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile (found in phase P3). A Windows Firewall rule, created at installation by `src/bin/block-published-ports.ps1`, blocks inbound connections from the network to the published ports (8180 `auth-server`, 8080 `web-server`) on every profile; block rules take precedence over allow rules, and loopback traffic from the PC's browser is not filtered (decision D20).
+Docker Desktop publishes `LoadBalancer` services on **all** network interfaces (`0.0.0.0`), not only on `localhost`, and Docker Desktop's Windows Firewall rule allows inbound connections on the *Public* profile (found in phase P3). A Windows Firewall rule, created at installation by `src/k8s/bin-external/block-published-ports.ps1`, blocks inbound connections from the network to the published ports (8180 `auth-server`, 8080 `web-server`) on every profile; block rules take precedence over allow rules, and loopback traffic from the PC's browser is not filtered (decision D20).
 
 ### 9.3 Network policies
 
@@ -505,30 +505,33 @@ Web pages opened by `read_url` are written by third parties and can contain text
 8. **Backups contain everything.** The backup folder and every downloaded backup hold all documents, conversations and the Keycloak data (password hashes). They must be protected like the database itself.
 9. **Single node.** One PC, one GPU: no high availability.
 
-## 11. Repository Layout (proposed)
+## 11. Repository Layout
+
+The source code is organised by image: one folder `src/<image-name>/` per image, with the same sub-folders (only those that have content), and one Maven module per folder under the parent `pom.xml`.
 
 | Path | Content |
 |---|---|
-| `pom.xml` | Single Maven module: console chat apps and `web-server` |
-| `src/java/org/jalopesx/chat/…`, `src/java/org/jalopesx/model/…` | Existing console chat apps (unchanged) |
-| `src/java/org/jalopesx/web/…` | `web-server` back end (Spring Boot) |
-| `src/main/resources/` | `application.yaml`, built React assets, HTML/JS snippets, backup Job template |
-| `src/web-ui/` | React front-end sources (Vite project), built by Maven |
-| `src/python/mcp-server/` | `mcp-server` (MCP endpoint, admin API, ingestion worker, housekeeping) |
-| `src/infra/k8s/<component>/`, `src/infra/helm/<component>/` | Manifests and Helm charts for `web-server`, `mcp-server`, `embedding-server`, `vector-db-server`, `auth-server`, `llm-server`, and network policies |
-| `src/infra/docker/<component>/` | Dockerfiles for the images built locally (`web-server`, `mcp-server` with Tesseract, `backup`) |
-| `src/bin/` | Scripts, including the model preload script |
-| `config/` | Keycloak realm JSON, database init SQL, default configuration files |
-| `src/test/java/…`, `src/python/test_*.py` | Automated tests |
-
-With a single Maven module, the build produces two jars: the existing console chat jar (shade plugin) and the `web-server` Spring Boot jar.
+| `pom.xml` | Parent Maven project: modules, plugin versions and the image versions (the only place where they are set) |
+| `src/<image-name>/pom.xml` | Maven module of the image; `-Pimage` builds (or pulls) the image into Docker Desktop |
+| `src/<image-name>/build-<image-name>.ps1` / `.sh` | Build of one image |
+| `src/<image-name>/docker/` | Dockerfile, or `external-image-en-GB.md` for an image used as it is |
+| `src/<image-name>/config/` | Configuration files of the image (Keycloak realm and theme, database init script and `pg_hba.conf`, `mcp-server` `config.yaml`) |
+| `src/<image-name>/helm/`, `src/<image-name>/k8s/` | Helm chart and raw manifests (kustomize) |
+| `src/<image-name>/java/main/`, `java/test/`, `java/resources/` | Java sources, tests and resources (`web-server`, `chat-apps`) |
+| `src/<image-name>/python/` | Python sources and tests (`python/tests/`) |
+| `src/<image-name>/node/` | Front end (`web-server`: React, Vite) |
+| `src/<image-name>/bin-internal/`, `bin-external/` | Scripts that run inside the image / outside it (deploy, startup, Secrets, preload, smoke tests) |
+| `src/k8s/` | Cluster-wide objects (namespace), `deploy-all` / `startup-all`, firewall script, manifest tests |
+| `src/chat-apps/` | Console chat apps (Java and Python); run on the PC, not an image |
+| `target/<image-name>/` | Build output: charts and manifests with the image versions, deploy and startup scripts, jars, `<image-name>-location.md` |
+| `docs/dev/<image-name>/<image-name>-en-GB.md` | Document of each image (purpose, content, network, build, deploy, startup, error fix, FAQ) |
 
 ## 12. Deployment
 
 All workloads in the `local-models` namespace, in this order:
 
 1. **Network policies** (applied, but not enforced on Docker Desktop; section 9.3).
-2. **Model preload**: a script in `src/bin/` downloads `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder, once, before installation (the only step that needs the internet).
+2. **Model preload**: the scripts `preload-llm-server` and `preload-embedding-server` download `Qwen/Qwen3-14B-AWQ` and `BAAI/bge-m3` into the host cache folder, once, before installation (the only step that needs the internet).
 3. `vector-db-server` (StatefulSet + PVC), with the database Secrets.
 4. `auth-server`, with the first administrator Secret.
 5. `embedding-server`, `llm-server` (offline, from the preloaded cache).
@@ -547,7 +550,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D4 | The `web-server` orchestrates the tool-call loop |
 | D5 | All knowledge operations go through the `mcp-server`; the `web-server` uses the `webapp` database directly |
 | D6 | Users and profiles in Keycloak; first administrator from a Kubernetes Secret at installation |
-| D7 | `web-server`: Spring Boot + React; single Maven module |
+| D7 | `web-server`: Spring Boot + React; one Maven module per image (was: single Maven module) |
 | D8 | Conversations: a `user` sees their own, an `administrator` sees all; deleted after 30 days (configurable) |
 | D9 | Audit records: 30 days (configurable), deleted by the housekeeping tasks |
 | D10 | Themes: chosen by the LLM, which also interprets user requests to restrict them |
@@ -560,7 +563,7 @@ Readiness probes make each component wait for its dependencies. The Kubernetes d
 | D17 | Backups on demand by an administrator in the `web-server`, with download and restore (safety backup and maintenance mode) |
 | D18 | PostgreSQL 18 + pgvector 1.0.0; a `template_vector` template database lets the non-superuser `restore` user recreate `knowledge` with the `vector` extension (phase P1) |
 | D19 | `auth-server` image with the realm and the BrainPlay theme baked in; realm imported on the first start only; no master-realm administrator; administrators manage users in the realm console (phase P3) |
-| D20 | Published ports (8180, 8080) blocked from the network by a Windows Firewall rule (`src/bin/block-published-ports.ps1`), because Docker Desktop publishes `LoadBalancer` services on all interfaces (phase P3) |
+| D20 | Published ports (8180, 8080) blocked from the network by a Windows Firewall rule (`src/k8s/bin-external/block-published-ports.ps1`), because Docker Desktop publishes `LoadBalancer` services on all interfaces (phase P3) |
 | D21 | `mcp-server` in Python with Starlette and the MCP SDK 2.3.0 (stateless streamable HTTP, JSON answers); JWT validated with the Keycloak keys (issuer, audience `mcp-server`, authorised party `web-server`); schema migrations of its own (`schema_version`); ingestion worker and housekeeping as threads in the single replica; `read_url` checks the address when resolved and again when connected (phase P4) |
 | D22 | `web-server` (P5): Spring Boot 4.2 with `JdbcClient` and Flyway (no JPA); a small MCP client over the JDK HTTP client (only `tools/list` and `tools/call` are needed, the `mcp-server` is stateless); chat answers streamed with `SseEmitter` on virtual threads; the turn waiting for a confirmation is saved as JSON (`pending_confirmations.state`), so it survives until it is answered or expires. | The MCP Java SDK adds a reactive stack for two calls; JPA adds nothing for these simple tables. |
 | D23 | Backup and restore Jobs built by the `web-server` from a fixed template, created with `fieldValidation=Ignore`. | The Kubernetes Java client 28 sends empty lists for fields newer than the Docker Desktop cluster (1.36), which strict validation refuses; the template is typed, so nothing can be misspelled. |

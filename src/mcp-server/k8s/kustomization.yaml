@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: local-models
+resources:
+  - mcp-server.yaml
+# files/config.yaml is a copy of src/mcp-server/config/config.yaml (kustomize cannot read files
+# outside this folder). test_k8s_manifests.py checks that the copies are identical to the original.
+configMapGenerator:
+  - name: mcp-server-config
+    files:
+      - files/config.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/name: mcp-server
+    app.kubernetes.io/part-of: local-models

@@ -1,0 +1,19 @@
+<#
+.SYNOPSIS
+    Builds the k8s: assembles the cluster-wide objects and the deploy-all / startup-all scripts (no image).
+
+.DESCRIPTION
+    Runs the Maven build of this folder only (mvn -pl src/k8s -am package), from any folder.
+    Output: target/k8s (namespace manifests and scripts; deploy-all and startup-all in target/).
+    Docs: docs/dev/k8s/k8s-en-GB.md
+
+.EXAMPLE
+    .\src\k8s\build-k8s.ps1
+    .\src\k8s\build-k8s.ps1 -DskipTests
+#>
+$ErrorActionPreference = "Stop"
+$repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+# Extra arguments ($args) go to Maven, for example -DskipTests.
+& mvn -f (Join-Path $repo "pom.xml") -pl "src/k8s" -am package $args
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Write-Host "Done: $(Join-Path $repo 'target\k8s')"
