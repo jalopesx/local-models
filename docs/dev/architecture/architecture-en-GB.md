@@ -521,7 +521,7 @@ The source code is organised by image: one folder `src/<image-name>/` per image,
 | `src/<image-name>/python/` | Python sources and tests (`python/tests/`) |
 | `src/<image-name>/node/` | Front end (`web-server`: React, Vite) |
 | `src/<image-name>/bin-internal/`, `bin-external/` | Scripts that run inside the image / outside it (deploy, startup, Secrets, preload, smoke tests) |
-| `src/k8s/` | Cluster-wide objects (namespace), `deploy-all` / `startup-all`, firewall script, manifest tests |
+| `src/k8s/` | Cluster-wide objects (namespace), `deploy-all` / `startup-all` / `stop-all`, firewall script, manifest tests |
 | `src/chat-apps/` | Console chat apps (Java and Python); run on the PC, not an image |
 | `target/<image-name>/` | Build output: charts and manifests with the image versions, deploy and startup scripts, jars, `<image-name>-location.md` |
 | `docs/dev/<image-name>/<image-name>-en-GB.md` | Document of each image (purpose, content, network, build, deploy, startup, error fix, FAQ) |
