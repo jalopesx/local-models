@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- Cluster-wide Kubernetes objects (namespace) and the scripts that deploy and start every image (docs/dev/k8s/k8s-en-GB.md) -->
+    <!-- Cluster-wide Kubernetes objects (namespace) and the scripts that deploy, start and stop all services -->
     <parent>
         <groupId>org.jalopesx</groupId>
         <artifactId>local-models</artifactId>
@@ -26,7 +26,7 @@
                 <artifactId>maven-clean-plugin</artifactId>
             </plugin>
             <plugin>
-                <!-- k8s/ and bin-external/ into target/k8s; deploy-all and startup-all into target/ -->
+                <!-- k8s/ and bin-external/ into target/k8s; *-all scripts into target/ -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-resources-plugin</artifactId>
                 <executions>

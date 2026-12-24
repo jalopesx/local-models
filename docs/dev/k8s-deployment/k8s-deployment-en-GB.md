@@ -22,7 +22,7 @@ The console chat apps run on the PC: [chat-apps](../chat-apps/chat-apps-en-GB.md
 | `target/<image-name>/deploy-<image-name>.ps1` / `.sh` | deploys one image (Helm by default, `-Mode k8s` for the raw manifests, `-Registry` for another cluster); not part of the Maven build |
 | `target/<image-name>/startup-<image-name>.ps1` / `.sh` | starts one image and waits until it is ready |
 | `src/k8s/` → `target/k8s/` | cluster-wide objects: the namespace (`k8s/namespace`), `deploy-k8s.*`, `block-published-ports.ps1` |
-| `target/deploy-all.*`, `target/startup-all.*` | every image in order |
+| `target/deploy-all.*`, `target/startup-all.*`, `target/stop-all.*` | deploy, start or stop all six services |
 
 Image versions are set in one place, the properties `<image-name>.image.repository` and `<image-name>.image.tag` of the root `pom.xml`. The charts, manifests and scripts in `src/` hold placeholders (`@web-server.image@`); the copies in `target/` have the values, so deploy from `target/`, never from `src/`. The images are not saved to disk: they stay in Docker Desktop's image store (`imagePullPolicy: IfNotPresent`).
 
@@ -82,6 +82,14 @@ Push the images to a registry the cluster can reach and deploy from there:
 ```
 
 Every deploy script tags its image as `<registry>/<repository>:<tag>`, pushes it, and deploys with that name (Helm `--set image.repository=...`, or a kustomize overlay `target/<image-name>/k8s-registry` in `-Mode k8s`). Check the host paths (code folder, Hugging Face cache, backups) and the GPU mode first (see the image documents).
+
+## Stop and restart the services
+
+From the repository root, run `.\target\stop-all.ps1` in PowerShell or `bash target/stop-all.sh` in Bash. Both use the current Kubernetes context and the `local-models` namespace by default. To select a different namespace, pass `-Namespace NAME` or `--namespace NAME` respectively.
+
+The script scales each workload to zero replicas in reverse startup order. It waits up to 600 seconds for each service's pods to terminate before proceeding. If scaling or waiting fails, the script exits with an error. Once the issue is resolved, run it again to finish stopping the services.
+
+The PostgreSQL StatefulSet stops last. The persistent volume claim, database data and Secrets remain in place. Run `.\target\startup-all.ps1` or `bash target/startup-all.sh` to restart the services.
 
 ## Check
 
